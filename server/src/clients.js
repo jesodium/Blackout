@@ -6,7 +6,7 @@ const { io, fwdIp, isHost } = require("./http");
 const { usbWrite } = require("./link");
 const { stopTake } = require("./armplay");
 const state = require("./state");
-const { camCount } = require("./vision");
+const { camCount, setCamNet } = require("./vision");
 const { getLed } = require("./lights");
 const { mockPacket } = require("./telemetry");
 const { answerConfirm } = require("./sage/agent");
@@ -72,6 +72,16 @@ io.on("connection", (socket) => {
   // a card can hand Claude a shell (sage "claude"), so a read-only tablet's tap
   // is not an answer — same grant as driving
   socket.on("sage-confirm-res", (d) => { if (d && d.id && clients.get(socket.id)?.granted) answerConfirm(d.id, !!d.ok); });
+
+  // a tablet can't switch the operator's prompts off: same grant as answering them
+  socket.on("set-ask", (on) => {
+    if (!clients.get(socket.id)?.granted) return;
+    state.askFirst = on === true;
+    console.log("Sage permissions:", state.askFirst ? "ask first" : "bypass");
+  });
+
+  // which link the cams are reached on: same grant, it changes what Sage sees
+  socket.on("set-cam-net", (m) => { if (clients.get(socket.id)?.granted) setCamNet(m); });
 
   socket.on("set-language", (code) => {
     state.currentLanguage = (code === "es") ? "es" : "en";

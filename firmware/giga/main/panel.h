@@ -4,6 +4,7 @@
 // ---- panel ----
 // 3.5" ILI9488 480x320 on shield J11 (spi1: d13 sck, d11 mosi), cs d10, dc d1.
 // Four screens: boot -> pairing (until a central connects) -> "connected" for HELLO_MS -> info
+// (or a caption, while the server has one up: `scr,`)
 // (sensor cards, hud level along the bottom). A drop goes straight back to pairing.
 // What the bench sessions settled (2026-11-18):
 //  - Arduino_GFX's Arduino_HWSPI never drives the panel on the giga: plain white screen at any
@@ -37,7 +38,16 @@ class GigaBus : public Arduino_DataBus {
   uint16_t n = 0;
   SPISettings set;
 
-  void flush() { if (n) { SPI1.transfer(buf, n); n = 0; } }
+  // pumps on the bus itself, not just between blits: a blit is one call and a screen
+  // change is ~1.6s of them, which right after connect (discovery, MTU, conn params all
+  // in flight) overflowed the HCI buffer and dropped the link (black box, 2026-11-28).
+  // IMPORTANT NOTE: 5ms is under the 7.5ms connection interval; lower it if drops persist.
+  void flush() {
+    if (!n) return;
+    SPI1.transfer(buf, n); n = 0;
+    static unsigned long lastPump = 0;
+    if (millis() - lastPump >= 5) { lastPump = millis(); blePump(); }
+  }
   void cmd(uint8_t c) { flush(); digitalWrite(dc, LOW); SPI1.transfer(c); digitalWrite(dc, HIGH); }
 
 public:
@@ -176,6 +186,7 @@ static const char *LV_NAME[] = {"", "SAFE", "CAUTION", "DANGER", "WARM"};
 static const uint16_t LV_COL[] = {C_LINE, C_GO, C_WARN, C_BAD, C_WARN};
 char shownSen[SEN_N][12];
 int8_t shownLvl = -1, shownAuto = -1;
+String shownCam;
 
 // what a dash tile shows: value text and level; CLEAR / CALIBRATING are words, not numbers
 uint8_t senValue(uint8_t i, char *out) {
@@ -186,7 +197,7 @@ uint8_t senValue(uint8_t i, char *out) {
     case 1: v = humid; break;
     case 2: if (distCm >= 999) { strcpy(out, "CLEAR"); return LV_SAFE; } v = distCm; break;
     case 3: ok = bmeOk; v = pressure; break;
-    case 4: ok = luxOk; v = lux; break;
+    case 4: ok = luxOk || luxCam >= 0; v = luxOk ? lux : luxCam; break;
     case 5: if (gasIdx < 0) { strcpy(out, "CALIBRATING"); return LV_WARM; } ok = gasIdx > 0; v = gasIdx; break;
   }
   if (!ok) { strcpy(out, "--"); return LV_NONE; }
@@ -266,12 +277,36 @@ void drawBar(uint8_t lvl, bool autoRun) {
     int16_t tx = 474 - 16 - w;
     cvText(barCv, tx, base, "AUTO RUN", F_KB, C_WARN);
     barCv->fillRect(tx - 19, BAR_H / 2 - 4, 8, 8, C_WARN);
+  } else {
+    // the front cam, as the server sees it (`cam,<ip|USB|none>`, cam.js); "not
+    // connected" = no server has said anything yet. AUTO RUN takes the spot while it runs.
+    bool none = camState == "none", quiet = camState == "not connected";
+    const char *v = none ? "no signal" : quiet ? "---" : camState.c_str();
+    textBox(barCv, v, F_K, &w, nullptr);
+    int16_t tx = 474 - 16 - w;
+    cvText(barCv, tx, base, v, F_K, none ? C_BAD : quiet ? C_DIM : C_GO);
+    textBox(barCv, "CAM", F_K, &w, nullptr);
+    cvText(barCv, tx - 10 - w, base, "CAM", F_K, C_DIM);
   }
   blit(barCv, 0, 320 - BAR_H);
 }
 
+// ---- caption screen ----
+// `scr,<face>|<big>|<small>` from the server (Sage's presentation): a huge face, a
+// title and a dim line, under the header; bare `scr,` hands back to the sensor grid.
+// Fonts are ASCII only; the 320px line canvas fits ~13 big / ~28 small characters.
+String scrFace, scrBig, scrSmall;
+bool scrDirty = false;
+void setScr(const String &s) {
+  int a = s.indexOf('|'), b = a < 0 ? -1 : s.indexOf('|', a + 1);
+  scrFace = a < 0 ? s : s.substring(0, a);
+  scrBig = a < 0 ? "" : b < 0 ? s.substring(a + 1) : s.substring(a + 1, b);
+  scrSmall = b < 0 ? "" : s.substring(b + 1);
+  scrDirty = true;
+}
+
 // ---- screens ----
-enum { PS_BOOT, PS_PAIR, PS_HELLO, PS_INFO };
+enum { PS_BOOT, PS_PAIR, PS_HELLO, PS_INFO, PS_SAY };
 uint8_t pState = PS_BOOT;
 
 void enterScreen(uint8_t s) {
@@ -282,6 +317,14 @@ void enterScreen(uint8_t s) {
   if (s == PS_HELLO) {
     line(110, "CONNECTED", F_BIG, C_GO);
     line(240, BOARD_NAME, F_SMALL, C_DIM);
+    return;
+  }
+  if (s == PS_SAY) {
+    scrDirty = false;
+    drawHeader();
+    line(80, scrFace.c_str(), F_HUGE, C_GO);
+    line(165, scrBig.c_str(), F_BIG, C_TEXT);
+    line(225, scrSmall.c_str(), F_K, C_DIM);
     return;
   }
   drawGrid();
@@ -335,9 +378,9 @@ void tickPanel() {
   static uint8_t dots = 0;
   unsigned long now = millis();
 
-  uint8_t want = !bleConnected ? PS_PAIR : now - connectAt < HELLO_MS ? PS_HELLO : PS_INFO;
+  uint8_t want = !bleConnected ? PS_PAIR : now - connectAt < HELLO_MS ? PS_HELLO : scrFace.length() ? PS_SAY : PS_INFO;
   if (lcdFrame) return;   // test pattern holds until `lcd,x,y,0`
-  if (want != pState) { enterScreen(want); lastTick = 0; }
+  if (want != pState || (want == PS_SAY && scrDirty)) { enterScreen(want); lastTick = 0; }
 
   if (pState == PS_PAIR) {
     if (now - lastTick < PAIR_DOTS_MS) return;
@@ -358,5 +401,7 @@ void tickPanel() {
   }
   uint8_t lvl = hudLevel == "ok" ? 1 : hudLevel == "warn" ? 2 : hudLevel == "bad" ? 3 : 0;
   bool autoRun = routine || blkPc >= 0;
-  if (lvl != shownLvl || autoRun != shownAuto) { shownLvl = lvl; shownAuto = autoRun; drawBar(lvl, autoRun); }
+  if (lvl != shownLvl || autoRun != shownAuto || camState != shownCam) {
+    shownLvl = lvl; shownAuto = autoRun; shownCam = camState; drawBar(lvl, autoRun);
+  }
 }

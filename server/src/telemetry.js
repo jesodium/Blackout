@@ -7,6 +7,37 @@ const state = require("./state");
 const recorder = require("./recorder");
 const { pushHud } = require("./status");
 const { maybeAutoAnalyze } = require("./sage/analysis");
+const { grabFrame } = require("./vision");
+const sharp = require("sharp");
+const fs = require("fs");
+const path = require("path");
+
+// The board's black box, dumped on every link (usb or ble): why the LAST link died.
+// Appended to data/blackbox.log so it outlives the dashboard and the next drop.
+// IMPORTANT NOTE: never trimmed, ~50 short lines per link. Rotate if it ever matters.
+const BOX_LOG = path.join(__dirname, "..", "data", "blackbox.log");
+function blackbox(line) {
+  console.log("[blackbox]", line.slice(2));
+  fs.appendFile(BOX_LOG, `${new Date().toISOString()} ${line}\n`, () => {});
+}
+
+// The BH1750 came off the rover, so light is read off cam 0's picture instead: mean
+// grey, gamma-undone, scaled to a 0-1000 "lx". The board's own column is ignored
+// (it sends 0 with no sensor). IMPORTANT NOTE: the cam's auto-exposure brightens a
+// dim room, so this is "how bright the picture looks", not a real lux reading --
+// re-add a sensor (or lock exposure via /control aec=0) if real numbers matter.
+const CAM_LUX_MAX = +process.env.CAM_LUX_MAX || 1000;   // calibration knob
+const camLux = (mean) => Math.round(Math.pow(mean / 255, 2.2) * CAM_LUX_MAX);
+let lightLx = null;
+setInterval(async () => {
+  try {
+    const { channels } = await sharp(await grabFrame(0, 3000)).greyscale().stats();
+    lightLx = camLux(channels[0].mean);
+  } catch { lightLx = null; }   // no cam = no reading, the tile shows —
+  const w = `lux,${lightLx ?? -1}`;   // the board's LIGHT card shows the same number
+  link.usbWrite(w);
+  io.emit("cmd", w);
+}, 3000);
 
 // elevation comes off the bme's pressure. the reference leaks toward ambient (REF_TAU) or
 // the day's weather reads as tens of metres of climbing while the rover sits still.
@@ -27,6 +58,7 @@ function processLine(raw) {
   const line = raw.trim();
   if (!line) return;
   io.emit("serial-line", { line, timestamp: Date.now() });
+  if (line.startsWith("E:log")) return blackbox(line);
   if (!line.startsWith("S:")) return;
   const parts = line.slice(2).split(",");
   if (parts.length < 8) return;
@@ -43,7 +75,7 @@ function processLine(raw) {
     co_alert: parts.length > 9 ? parts[9].trim() === "1" : false,
     pressure: parts.length > 10 ? parseFloat(parts[10]) : 0,
     routine: parts.length > 11 ? parts[11].trim() === "1" : false,
-    lux: parts.length > 12 ? parseFloat(parts[12]) : null,
+    lux: lightLx,
     gas: parts.length > 13 ? parseFloat(parts[13]) : 0,
     timestamp: Date.now(),
   };
@@ -82,4 +114,4 @@ function mockPacket() {
   io.emit("sensor-data", data);
 }
 
-module.exports = { mockPacket };
+module.exports = { mockPacket, camLux };

@@ -15,18 +15,46 @@ const blkEyes = (cam) => (cam = +cam || 0) < camCount ? eyeParts(cam) : Promise.
 const { readingLines } = require("../status");
 const { parseSage, parseArm, armMovesFor } = require("./parse");
 const { readArmMoves } = require("../data");
-const { askSage, agentLoop, askConfirm, recordFinding, lastImage, emitStep, LAMP_ASKED } = require("./agent");
-const { playTake } = require("../armplay");
+const { askSage, agentLoop, askConfirm, recordFinding, lastImage, emitStep, LAMP_ASKED, readFindings, clearFindings } = require("./agent");
+const { playTake, send } = require("../armplay");
 const { delegate, jobLine } = require("./claude");
-const { contextOrDark, armLine, tapeLine, camLine, folderLine } = require("./context");
+const { turboMove, startAuto } = require("../autopilot");
+const { cueReply } = require("./explore");
+const { contextOrDark, armLine, camLine, folderLine } = require("./context");
 const { CHAT_SYSTEM, BLK_SYSTEM, demoLine, LANG_INSTRUCT, langMsg } = require("./prompts");
 
-const ARM_CUE = /my arm|mi brazo/i;
 const INTRO_DONE = /this is my arm|este es mi brazo/i;
-let cuedTake = null;
-app.post("/api/arm-cue", (req, res) => {
-  if (cuedTake) playTake(cuedTake);
-  cuedTake = null;
+const INTRO = {
+  en: "Hey, I'm Sage, the assistant for the Blackout Rover! I help archaeologists with their missions and make sure every exploration runs smoothly and efficiently. I can read the following sensors: temperature, humidity, distance, pressure, light and gas. And this is my arm!",
+  es: "¡Hola, soy Sage, la asistente del Blackout Rover! Ayudo a los arqueólogos en sus misiones y me aseguro de que cada exploración sea fluida y eficiente. Puedo leer estos sensores: temperatura, humedad, distancia, presión, luz y gas. ¡Y este es mi brazo!",
+};
+// The presentation's beats: each fires as her voice reaches its words (the browser
+// posts /api/cue). ONE screen for the whole intro -- `scr,<face>|<big>|<small>`
+// (firmware panel.h, ASCII, ~13 big / ~28 small chars), bare `scr,` = sensor grid --
+// and the PRESENT take on "my arm".
+const QUIPS = ["beep boop, nice to meet you", "certified cave enthusiast", "powered by curiosity",
+  "no dark tunnel scares me", "100% mud resistant (ish)", "go hug a rover today", "fueled by snacks + code"];
+const beats = () => [
+  { re: /^/, cmds: [`scr,^_^|HEY, I'M SAGE|${QUIPS[Math.floor(Math.random() * QUIPS.length)]}`] },
+  { re: /my arm|mi brazo/i, cmds: [], take: true },
+];
+// IMPORTANT NOTE: "end" comes as her voice stops, but the arm is still mid-take, so
+// the MY ARM screen holds this long before the sensor grid comes back
+const SCR_HOLD_MS = 8000;
+let cued = [], scrBack = null;
+app.post("/api/cue", (req, res) => {
+  const i = req.body?.i;
+  clearTimeout(scrBack);
+  if (i === "end") { cued = []; scrBack = setTimeout(() => send("scr,"), SCR_HOLD_MS); }
+  else if (cued[i]) { cued[i].forEach((c) => (typeof c === "string" ? send(c) : playTake(c))); cued[i] = null; }
+  res.json({ ok: true });
+});
+
+// the dashboard's FINDINGS list: newest first. Clearing is the PC's call (between rehearsals).
+app.get("/api/findings", (_req, res) => res.json(readFindings().reverse()));
+app.delete("/api/findings", (req, res) => {
+  if (!localReq(req)) return res.status(403).json({ error: "loopback only" });
+  clearFindings();
   res.json({ ok: true });
 });
 
@@ -57,6 +85,9 @@ app.post("/api/chat", async (req, res) => {
   // still say "lowering the arm". Told up front, and stripped below in case she forgets.
   // IMPORTANT NOTE: BLE "linked" is the browser's flag -- a tab closed mid-link leaves it on.
   const online = linked();
+  // the demo's explore / go-back cues: a fixed sequence, not a model turn (explore.js)
+  const cue = cueReply(lastSaid, lang);
+  if (cue) return res.json({ reply: cue, steps: [] });
   try {
     const mapped = msgs.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }));
 
@@ -67,29 +98,45 @@ app.post("/api/chat", async (req, res) => {
       { role: "system", content: contextOrDark(state.freshData()) },
       ...folderLine(req.body?.mission, req.body?.chat),
       ...(armOn ? armLine() : []),
-      ...(moves ? tapeLine() : []),
+      // AI drive mode (dashboard picker): no card, the dashboard runs her "move" as soon as she answers
+      ...(moves ? [{ role: "system", content: "AI DRIVE: the crew put you in charge of driving. There is no YES/NO card for \"move\" right now — it runs the instant you answer. So \"text\" says what you are doing, short and present tense (\"Easing forward to that wall.\"), never asks permission for it and never claims it already finished. Recorded runs are off: never set \"tape\"." }] : []),
       ...(moves ? [] : armOn
-        ? [{ role: "system", content: "MOVE LOCK: your drive and the runs the crew recorded are locked out right now — say so in your own words as a scout would (\"I can't drive until the crew unlocks me\"), never by naming these fields. Never offer to drive, and never set \"move\" or \"tape\" this turn. Your ARM is free: there is no card for it, the move you name in \"arm\" runs the instant you answer. So \"text\" says what you are doing, short and present tense (\"Lowering the arm.\", \"Opening the gripper.\"), never asks permission for it and never claims it already finished." }]
-        : [{ role: "system", content: "MOVE LOCK: your drive, your arm and the runs the crew recorded are all locked out right now — say so in your own words as a scout would (\"I'm parked until the crew unlocks me\"), never by naming these fields. Never offer to move, and never set \"move\", \"arm\" or \"tape\" this turn." }]),
+        ? [{ role: "system", content: "MOVE LOCK: your drive and the runs the crew recorded are locked out right now — say so in your own words as a scout would (\"I can't drive until the crew unlocks me\"), never by naming these fields. Never offer to drive, and never set \"move\", \"auto\" or \"tape\" this turn. Your ARM is free: there is no card for it, the move you name in \"arm\" runs the instant you answer. So \"text\" says what you are doing, short and present tense (\"Lowering the arm.\", \"Opening the gripper.\"), never asks permission for it and never claims it already finished." }]
+        : [{ role: "system", content: "MOVE LOCK: your drive, your arm and the runs the crew recorded are all locked out right now — say so in your own words as a scout would (\"I'm parked until the crew unlocks me\"), never by naming these fields. Never offer to move, and never set \"move\", \"auto\", \"arm\" or \"tape\" this turn." }]),
       ...(lamp ? [] : [{ role: "system", content: "LAMP LOCK: your headlamp is held where the crew left it this turn. Set \"led\" to null whatever you think of the light, and don't mention the lamp unless they bring it up." }]),
       ...camLine(),
       ...(online ? [] : [{ role: "system", content: "ROBOT OFFLINE: the rover is not connected to you right now — no Bluetooth, no cable. Nothing you ask for can reach it. If the operator asks you to drive, move the arm, the gripper or play a run, say plainly that you're not connected to the robot right now (e.g. \"I'm not connected to the rover right now — link me up first.\"), never pretend you're doing it. Still fill \"move\", \"arm\" or \"tape\" exactly as you would online: it is blocked before it reaches the rover and shown to the operator as failed." }]),
       ...(handoff ? jobLine() : [{ role: "system", content: "CLAUDE LOCK: jobs can't be handed to Claude from this device. Set \"claude\" null; if asked for one, say it has to be asked from the crew's PC." }]),
       ...mapped,
     ], { maxTokens: 400, confirm: req.body?.confirm === true, lamp, effort: req.body?.effort });
-    if (!moves && reply) { reply.move = null; reply.tape = null; if (!armOn) reply.arm = null; }
+    // IMPORTANT NOTE: nothing plays tapes from this dashboard; add tapeLine() back with a player
+    if (reply) { reply.tape = null; if (!moves) reply.move = reply.auto = null; if (!armOn) reply.arm = null; }
     // Backstop: she gave the intro but forgot the "arm" field (or spent the turn on
     // a tool) -- her own words decide, so the arm never sits out the presentation.
     if (armOn && reply && !reply.arm && INTRO_DONE.test(reply.text || "")) reply.arm = parseArm("PRESENT", armMovesFor(readArmMoves(), "sage_can_use"));
+    // She sometimes cuts the intro short ("Hello, I'm Sage!", often after detouring
+    // through the camera) -- then there's no "my arm" to time the take on and it
+    // fires at once. The script is the fallback, so the arm always waits for its line.
+    if (reply?.arm?.text === "PRESENT" && !INTRO_DONE.test(reply.text || "")) reply.text = INTRO[lang] || INTRO.en;
     if (!online && reply) {
       // shown in the chat's action trace as a failed row, so a silent arm has a reason
-      for (const name of ["arm", "move", "tape"]) if (reply[name]) steps.push({ kind: "tool", name, detail: "robot not connected", error: true });
-      reply.move = reply.tape = reply.arm = null;
+      for (const name of ["arm", "move", "tape", "auto"]) if (reply[name]) steps.push({ kind: "tool", name, detail: "robot not connected", error: true });
+      reply.move = reply.tape = reply.arm = reply.auto = null;
     }
-    if (!moves && reply?.arm) {
-      // "...and this is my arm!": the browser fires /api/arm-cue when her voice gets there
-      if (req.body?.armCue && ARM_CUE.test(reply.text || "")) { cuedTake = reply.arm.tape; reply.armCue = true; }
-      else playTake(reply.arm.tape);
+    // a whole mission: the autopilot owns the wheels, its report lands back in this chat
+    if (reply?.auto) { reply.move = null; startAuto(reply.auto); steps.push({ kind: "tool", name: "autopilot", detail: reply.auto }); }
+    if (reply?.move) reply.move = await turboMove(reply.move);   // pivots below 255 don't spin
+    if (armOn && reply?.arm) {
+      if (req.body?.cues && reply.arm.text === "PRESENT") {
+        cued = []; reply.cues = [];
+        for (const b of beats()) {
+          const at = reply.text.search(b.re);
+          if (at < 0) continue;
+          reply.cues.push({ at: at / reply.text.length, i: cued.length });
+          cued.push(b.take ? [...b.cmds, reply.arm.tape] : b.cmds);
+        }
+        reply.cues.sort((a, b) => a.at - b.at);
+      } else { const tape = reply.arm.tape; askConfirm("arm", reply.arm.text).then((ok) => ok && playTake(tape)); }
       const step = { kind: "tool", name: "arm", detail: reply.arm.text.replace(/\n/g, " → ") };
       steps.push(step);
       emitStep(step);

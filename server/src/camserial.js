@@ -101,7 +101,27 @@ const isOpen = () => !!port?.isOpen;
 // on "resource busy" and reads as a dead board. The next frame request reopens it.
 const close = () => { port?.close?.(() => {}); port = null; };
 
-module.exports = { frame, set, isOpen, close, takeFrame };
+// Debug > Restart camera (USB): pulse RTS, which the adapter wires to the cam's EN --
+// esptool's hard reset. DTR stays released or GPIO0 drops and it boots the flasher.
+async function reset() {
+  let p = port?.isOpen ? port : null;
+  const mine = !p;
+  if (mine) {
+    const path = process.env.CAM_SERIAL
+      || (await fs.promises.readdir("/dev")).filter((n) => CAM_PORT_RE.test(n)).map((n) => "/dev/" + n)[0];
+    if (!path) throw new Error("no cam adapter on usb");
+    p = await new Promise((res, rej) => { const sp = new SerialPort({ path, baudRate: CAM_BAUD }, (e) => (e ? rej(e) : res(sp))); });
+  }
+  const pins = (o) => new Promise((res, rej) => p.set(o, (e) => (e ? rej(e) : res())));
+  try {
+    await pins({ dtr: false, rts: true });
+    await new Promise((r) => setTimeout(r, 120));
+    await pins({ dtr: false, rts: false });
+  } finally { if (mine) p.close(() => {}); }
+  return p.path;
+}
+
+module.exports = { frame, set, isOpen, close, takeFrame, reset };
 
 // ---- selftest ----
 if (require.main === module && process.argv.includes("--selftest")) {

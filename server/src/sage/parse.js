@@ -176,11 +176,13 @@ function parseSage(raw, armMoves, tapes) {
         arm: parseArm(o.arm, armMovesFor(armMoves, "sage_can_use"), armMoves),
         tape: parseTape(o.tape, armMovesFor(tapes, "sage_can_use"), tapes),
         claude: parseClaude(o.claude),
+        auto: parseClaude(o.auto)?.slice(0, 300) ?? null,
         remember: parseClaude(o.remember)?.slice(0, 200) ?? null,
+        done: o.done === true,   // autopilot only
       };
     } catch { console.warn("sage: reply is not valid json (cut off?) — salvaging text"); }
   }
-  return { text: start !== -1 ? salvage(s) : s, status: null, action: null, tool: null, toolArg: null, led: null, finding: null, snapshot: null, move: null, arm: null, tape: null, claude: null, remember: null };
+  return { text: start !== -1 ? salvage(s) : s, status: null, action: null, tool: null, toolArg: null, led: null, finding: null, snapshot: null, move: null, arm: null, tape: null, auto: null, claude: null, remember: null };
 }
 
 module.exports = { parseSage, parseClaude, snapSummary, askFor, wantsTool, SAGE_TOOLS, parseArm, parseTape, armMovesFor, ARM_REPEAT_MS };

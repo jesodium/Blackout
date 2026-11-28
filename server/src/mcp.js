@@ -71,3 +71,5 @@ app.post("/api/mission", (req, res) => {
   setMission(req.body?.mission);
   res.json({ ok: true, mission: state.currentMission });
 });
+
+module.exports = { runBlk };

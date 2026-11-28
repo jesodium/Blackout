@@ -48,8 +48,8 @@
 struct ArmJoint { uint8_t ch; int lo, hi, home, trim, dir; const char *name; };
 ArmJoint armSv[] = {
   { 4,  10, 170, 90, 0, -1, "base"     },   // untrimmed; arrows were backwards
-  { 6,   5, 175, 90, 0,  1, "shoulder" },   // untrimmed; reach forward/back; 5deg off each end, unmeasured
-  { 8,   5, 175, 90, 0,  1, "elbow"    },   // untrimmed; lift up/down; 5deg off each end, unmeasured -- 45/135 stopped a real lift
+  { 6,  90, 210, 90, 0,  1, "shoulder" },   // untrimmed; reach forward/back; lo 90 = highest it really goes (2026-11-25); hi 210 = 30 past servo end, lowers further after 2026-11-25 frame fix
+  { 8, -30,  90, 90, 0,  1, "elbow"    },   // untrimmed; lift up/down; hi 90 = highest it really goes (2026-11-25); lo -30 = 30 past servo end (2026-11-25 frame fix) -- 45/135 stopped a real lift
   { 10, 60, 110, 90, 0,  1, "gripper"  },   // untrimmed; 110 = open, 60 = closed (2026-11-23). Full 0-180 opened it past centre
                                             // and the jaws locked open until tapped (2026-11-23)
 };
@@ -100,7 +100,10 @@ static void armSetUs(uint8_t ch, int us) {
 }
 
 static void armWrite(uint8_t i) {
-  long d = constrain(lround(armPos[i]) + armSv[i].trim, 0, 180);  // trim can't push past the servo's ends
+  // IMPORTANT NOTE: -35..215 runs the pulse past the SG90's rated 0..180 (map()
+  // extrapolates: -30 = ~170us, 210 = ~2830us). Only shoulder/elbow lower ends go
+  // there; if a servo buzzes or heats at the end, it hit its own stop -- pull lo/hi in.
+  long d = constrain(lround(armPos[i]) + armSv[i].trim, -35, 215);
   armSetUs(armSv[i].ch, map(d, 0, 180, ARM_US_0, ARM_US_180));
 }
 

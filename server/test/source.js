@@ -11,9 +11,8 @@ const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true
 
 // server.js plus every module under src/
 const serverSrc = () => [read("server.js"), ...walk("src").sort().map(read)].join("\n");
-// the dashboard: app.js, its ui/ components, and the control + speech modules
-const appSrc = () => ["public/js/app.js", ...walk("public/js/ui").sort(), "public/js/control.js", "public/js/speech.js"]
-  .map(read).join("\n");
+// the dashboard: dash.js plus the Sage island's source
+const appSrc = () => ["public/js/dash.js", "web/sage.jsx"].map(read).join("\n");
 
 // the giga sketch as the compiler sees it: main.ino with its own "x.h" includes
 // expanded in place (arm.h, blkvm.h, panel.h, ...), so a test reads one file

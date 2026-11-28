@@ -17,14 +17,13 @@ import SageFace from './SageFace';
 
 // What Sage DID this turn, as small trace rows above her reply (tool calls, arm
 // takes, the lamp, notes): the server already returns them as `steps`.
-const ARM_CUE = /my arm|mi brazo/i;   // same as routes.js
-const VERB = { camera: 'looked', armcam: 'looked at gripper', sensors: 'read sensors', arm: 'moved arm', move: 'drive', tape: 'play run', lamp: 'set lamp' };
+const VERB = { camera: 'looked', armcam: 'looked at gripper', sensors: 'read sensors', arm: 'moved arm', move: 'drive', tape: 'play run', lamp: 'set lamp', autopilot: 'started mission' };
 const actsOf = (steps, reply) => [
   ...(steps || []).map((st) => st.error
     ? { k: 'err', verb: '[error]', what: `${VERB[st.name] || st.name}: ${st.detail}` }
     : { k: st.name === 'arm' ? 'arm' : 'tool', verb: VERB[st.name] || st.name, what: String(st.arg || st.detail || '').slice(0, 90) }),
+  ...(reply.move ? [{ k: 'tool', verb: 'drive', what: reply.move.replace(/\n/g, ' · ').slice(0, 90) }] : []),
   ...(reply.led != null ? [{ k: 'tool', verb: 'set lamp', what: `→ ${reply.led}` }] : []),
-  ...(reply.finding ? [{ k: 'find', verb: 'logged', what: reply.finding }] : []),
   ...(reply.remember ? [{ k: 'note', verb: 'noted', what: reply.remember }] : []),
 ];
 
@@ -57,6 +56,59 @@ const keep = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.rem
 const kept = (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// old findings carry only a `time` string; new ones the epoch ms `at`
+const when = (f) => (f.at ? new Date(f.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : f.time || '');
+
+// what Sage found: the still she saw it in, her line about it, and when. In the chat
+// under her reply; in a session's ALL FINDINGS with a jump back to that spot in the chat.
+function FindCard({ f, from, onOpen }) {
+  return (
+    <figure className="find-card">
+      <figcaption><b>Finding saved</b><time>{when(f)}</time></figcaption>
+      {f.img ? <a href={f.img} target="_blank" rel="noreferrer"><img src={f.img} alt={f.text} loading="lazy" /></a> : null}
+      <p>{f.text}</p>
+      {onOpen ? <button type="button" className="btn" onClick={onOpen}>Open in “{from}” →</button> : null}
+    </figure>
+  );
+}
+
+// an autopilot run's end: her frames in run order, then min/avg/max per sensor
+function ReportCard({ r }) {
+  return (
+    <figure className="find-card report-card">
+      <figcaption><b>Mission report</b><span>{r.steps} turns · {r.finds?.length || 0} findings</span></figcaption>
+      {r.shots?.length ? (
+        <div className="shots">{r.shots.map((x) => (
+          <a key={x.img} href={x.img} target="_blank" rel="noreferrer" title={`#${x.step} ${x.text}`}><img src={x.img} alt={x.text} loading="lazy" /></a>
+        ))}</div>
+      ) : null}
+      {r.stats?.length ? (
+        <table><thead><tr><th>sensor</th><th>min</th><th>avg</th><th>max</th></tr></thead>
+          <tbody>{r.stats.map((x) => <tr key={x.k}><td>{x.k} <small>{x.unit}</small></td><td>{x.min}</td><td>{x.avg}</td><td>{x.max}</td></tr>)}</tbody></table>
+      ) : null}
+    </figure>
+  );
+}
+
+// debug mode: canned server replies, so the chat UI (finding cards, trace rows,
+// notes, errors, the thinking face) can be checked with no robot, camera or AI key
+const DEBUG_FAKES = [
+  { label: 'Finding', by: 'sage', d: { steps: [{ name: 'camera', detail: 'fresh view' }],
+    reply: { text: 'There is something red on the left wall, I logged it.', finding: 'Red marker on the left wall, about 40 cm ahead', findingImg: '/debug-finding.svg' } } },
+  { label: 'Finding, no pic', by: 'sage', d: { reply: { text: 'Logged it, but my eye was dark.', finding: 'Sensors read a heat spot at 31 °C' } } },
+  { label: 'Actions', by: 'sage', d: { reply: { text: 'Looked around, lowered the arm and brightened the lamp.', led: 180 }, steps: [
+    { name: 'camera', detail: 'fresh view' }, { name: 'armcam', detail: 'gripper view' }, { name: 'sensors', detail: '42 cm ahead · 24°C' },
+    { name: 'arm', detail: 'LOWER → OPEN' }, { name: 'move', detail: 'robot not connected', error: true }] } },
+  { label: 'Note', by: 'sage', d: { reply: { text: "I'll remember that.", remember: 'Debug note: the ramp is on the east side' } } },
+  { label: 'Report', by: 'sage', d: { reply: { text: 'Survey done. I covered the chamber in 12 turns and logged one drawing on the left wall. Air is clean and steady around 22 degrees.' },
+    report: { steps: 12, finds: ['DRAWING DETECTED: looks like a bison'], shots: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ img: '/debug-finding.svg?' + i, step: i, text: 'debug frame' })),
+      stats: [{ k: 'temp', unit: '°C', min: 21.4, avg: 22.1, max: 23 }, { k: 'humid', unit: '%', min: 48, avg: 51.2, max: 55 }, { k: 'gas', unit: '/100 gas index', min: 88, avg: 93.5, max: 99 }, { k: 'dist', unit: 'cm', min: 12, avg: 64.3, max: 180 }] } } },
+  { label: 'Claude', by: 'claude', d: { text: 'Debug reply from Claude. Nothing was sent to Anthropic.' } },
+  { label: 'Long', by: 'sage', d: { reply: { text: 'A long reply to check wrapping. '.repeat(30).trim() } } },
+  { label: 'Error', err: 'debug: fake server error (503 AI key not set)' },
+  { label: 'Thinking', busy: 3000 }
+];
+
 const newChat = (title, messages = []) => ({ id: `c${Date.now()}`, title, messages, findings: [], created: Date.now() });
 
 // title + description: blank to create a session, prefilled to edit one
@@ -158,8 +210,16 @@ function Sage() {
   const [effort, setEffort] = useState(() => kept('sageEffort'));
   const [editing, setEditing] = useState(false);   // the open session's title/description form
   const ctl = useRef(null);
-  const tempSession = useRef(null);   // claude --resume for the temporary chat
+  const tempSession = useRef(null);
+  const autoChat = useRef(null);   // the chat that started the autopilot (land() sets it)   // claude --resume for the temporary chat
   const list = useRef(null);
+  // dashboard debug mode (Debug › Show debug area, ⌘⇧D) also shows DEBUG_FAKES above the prompt bar
+  const [debug, setDebug] = useState(() => kept('debug') === '1');
+  useEffect(() => {
+    const on = (e) => setDebug(e.detail);
+    window.addEventListener('blackout-debug', on);
+    return () => window.removeEventListener('blackout-debug', on);
+  }, []);
 
   // ---- load + write back ----
   // Every change writes its whole session back, one request at a time so two quick
@@ -190,7 +250,7 @@ function Sage() {
   const mission = missions.find((m) => m.id === mid) || null;
   const chat = mission?.chats.find((c) => c.id === cid) || null;
   // a session or chat deleted out from under the view falls back home
-  const at = (view === 'session' && !mission) || (view === 'chat' && !chat) ? 'home' : view;
+  const at = ((view === 'session' || view === 'findings') && !mission) || (view === 'chat' && !chat) ? 'home' : view;
   const inChat = at === 'temp' || at === 'chat';
   const messages = at === 'temp' ? temp : chat?.messages || [];
   const chatKey = at === 'temp' ? TEMP : cid;
@@ -203,6 +263,17 @@ function Sage() {
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages.length, busy, chatKey, at]);
+  // ALL FINDINGS -> "Open in": after the chat mounts (and the effect above pinned it
+  // to the bottom), bring that finding's reply into view and flash it
+  const jump = useRef(null);
+  useEffect(() => {
+    const id = jump.current;
+    jump.current = null;
+    const el = id && list.current?.querySelector(`[data-find="${id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('flash');
+  }, [chatKey, at]);
 
   // ---- voice ----
   useEffect(() => {
@@ -222,17 +293,24 @@ function Sage() {
     audio.current.play().catch(() => {});   // autoplay can refuse before the first click; the reply is still on screen
     return audio.current;
   };
-  // A deferred arm take (reply.armCue) starts as her voice reaches "my arm": the
-  // cue's spot in the text, as a share of the clip. No voice, or it fails: now.
-  const armOnCue = (a, text) => {
-    let done = false;
-    const go = () => { if (!done) { done = true; fetch('/api/arm-cue', { method: 'POST' }).catch(() => {}); } };
-    const at = Math.max(0, text.search(ARM_CUE)) / text.length;
-    if (!a) return go();
-    a.addEventListener('timeupdate', () => a.duration && a.currentTime >= at * a.duration && go());
-    a.addEventListener('error', go);
-    a.addEventListener('ended', go);
-    a.play().catch(go);
+  // The presentation's beats (reply.cues, from routes.js) fire as her voice reaches
+  // each one's spot in the text: robot screen flips and the arm take. No voice, or it
+  // fails: paced off the text length instead, so the show still runs.
+  const playCues = (a, cues, text) => {
+    const left = [...cues];
+    const fire = (i) => fetch('/api/cue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ i }) }).catch(() => {});
+    const tick = (f) => { while (left.length && f >= left[0].at) fire(left.shift().i); };
+    let ended = false;
+    const end = () => { if (!ended) { ended = true; tick(1); fire('end'); } };
+    if (!a) {
+      const ms = text.length * 65;   // IMPORTANT NOTE: rough speaking pace, only when there's no audio clip
+      cues.forEach((c) => setTimeout(() => tick(c.at), c.at * ms));
+      return void setTimeout(end, ms);
+    }
+    a.addEventListener('timeupdate', () => a.duration && tick(a.currentTime / a.duration));
+    a.addEventListener('ended', end);
+    a.addEventListener('error', () => { if (!ended) { ended = true; playCues(null, left, text); } });
+    a.play().catch(() => { if (!ended) { ended = true; playCues(null, left, text); } });
   };
 
   // ---- talking ----
@@ -247,26 +325,51 @@ function Sage() {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || r.status);
-      const reply = d.reply || {};
-      push(t, { role: 'assistant', by, content: reply.text || d.text || '(no reply)', acts: actsOf(d.steps, reply) });
-      const said = speak(reply.text || d.text);
-      if (reply.armCue) armOnCue(said, reply.text);
-      if (d.session) {
-        if (t.key === TEMP) tempSession.current = d.session;
-        else patchChat(t.m, t.key, () => ({ claudeSession: d.session }));
-      }
-      // notes and findings only have somewhere to live inside a session
-      if (t.key !== TEMP && reply.remember) {
-        patchMission(t.m, (x) => ({ memory: [...(x.memory || []).filter((n) => n !== reply.remember), reply.remember].slice(-40) }));
-      }
-      if (t.key !== TEMP && reply.finding) {
-        patchChat(t.m, t.key, (y) => ({ findings: [...(y.findings || []), { id: Date.now(), text: reply.finding, kind: 'find', time: new Date().toLocaleTimeString() }].slice(-40) }));
-      }
+      land(t, by, d);
     } catch (e) {
       push(t, { role: 'assistant', by, err: true, content: e.name === 'AbortError' ? 'stopped' : String(e.message || e) });
     }
     setBusy(null);
   };
+  // a server reply landing in its chat: the bubble, voice, cues, notes, findings.
+  // The debug buttons hand it canned replies, so they go down this exact path.
+  const land = (t, by, d) => {
+    const reply = d.reply || {};
+    const find = reply.finding ? { id: Date.now(), text: reply.finding, img: reply.findingImg || null, at: Date.now() } : null;
+    push(t, { role: 'assistant', by, content: reply.text || d.text || '(no reply)', acts: actsOf(d.steps, reply), ...(find ? { find } : {}), ...(d.report ? { report: d.report } : {}) });
+    if (reply.auto) autoChat.current = t;   // the run's report comes back to this chat
+    const said = speak(reply.text || d.text);
+    if (reply.cues) playCues(said, reply.cues, reply.text);
+    if (reply.move) window.dispatchEvent(new CustomEvent('sage-move', { detail: reply.move }));   // dash.js drives it
+    if (d.session) {
+      if (t.key === TEMP) tempSession.current = d.session;
+      else patchChat(t.m, t.key, () => ({ claudeSession: d.session }));
+    }
+    // notes and findings only have somewhere to live inside a session
+    if (t.key !== TEMP && reply.remember) {
+      patchMission(t.m, (x) => ({ memory: [...(x.memory || []).filter((n) => n !== reply.remember), reply.remember].slice(-40) }));
+    }
+    if (t.key !== TEMP && find) {
+      patchChat(t.m, t.key, (y) => ({ findings: [...(y.findings || []), { ...find, kind: 'find' }].slice(-40) }));
+    }
+  };
+  // autopilot.js's end-of-run report: into the chat that started it, else the open one.
+  // land() reads fresh state every render, the socket handler only ever sees the ref.
+  const landNow = useRef(land);
+  landNow.current = land;
+  const here = useRef(null);
+  here.current = at === 'temp' ? { key: TEMP } : at === 'chat' ? { m: mission.id, key: chat.id } : null;
+  useEffect(() => {
+    const s = window.socket;
+    if (!s) return undefined;
+    const on = ({ text, status, ...report }) => {
+      const t = autoChat.current || here.current;
+      autoChat.current = null;
+      if (t) landNow.current(t, 'sage', { reply: { text, status }, report });
+    };
+    s.on('auto-report', on);
+    return () => s.off('auto-report', on);
+  }, []);
 
   const send = (text, { model, effort: level }) => {
     const t = at === 'temp' ? { key: TEMP } : { m: mission.id, key: chat.id };
@@ -285,12 +388,19 @@ function Sage() {
       const session = t.key === TEMP ? tempSession.current : chat.claudeSession || null;
       return ask('/api/claude', { text, session, lang: kept('lang') || 'en', model: model.key, effort: level.toLowerCase(), ...folder }, 'claude', t);
     }
-    // moves:false -- nothing in this dashboard runs her drive/tape cards yet, so the
+    // moves: only in the dashboard's AI drive mode (dash.js runs her "move" BLK), else the
     // server tells her she's parked; arm:true -- her recorded arm takes the server plays itself
     return ask('/api/chat', {
       messages: next.filter((x) => x.by !== 'claude').map(({ role, content }) => ({ role, content })),
-      lang: kept('lang') || 'en', moves: false, arm: true, armCue: true, effort: level === 'Standard' ? null : level.toLowerCase(), ...folder
+      lang: kept('lang') || 'en', moves: kept('drive') === 'ai', arm: true, cues: true, effort: level === 'Standard' ? null : level.toLowerCase(), ...folder
     }, 'sage', t);
+  };
+
+  const fake = (x) => {
+    const t = at === 'temp' ? { key: TEMP } : { m: mission.id, key: chat.id };
+    if (x.busy) { setBusy({ by: 'sage', key: t.key }); return setTimeout(() => setBusy(null), x.busy); }
+    if (x.err) return push(t, { role: 'assistant', by: 'sage', err: true, content: x.err });
+    land(t, x.by, x.d);
   };
 
   // ---- navigation + session actions ----
@@ -312,7 +422,7 @@ function Sage() {
   };
   const back = () => {
     if (at === 'temp' && temp.length && !confirm("Leave the temporary chat? It isn't saved.")) return;
-    if (at === 'chat') go('session');
+    if (at === 'chat' || at === 'findings') go('session');
     else go('home', '');
   };
   const delMission = (m) => {
@@ -332,11 +442,13 @@ function Sage() {
   const forget = (note) => patchMission(mission.id, (x) => ({ memory: (x.memory || []).filter((n) => n !== note) }));
 
   const efforts = who === 'sage' ? SAGE_EFFORTS : CLAUDE_EFFORTS;   // [0] is each list's default
-  const finds = mission ? mission.chats.flatMap((c) => c.findings || []).slice(-15) : [];
+  // every finding in the session, newest first, with the chat it came from
+  const finds = mission ? mission.chats.flatMap((c) => (c.findings || []).map((f) => ({ f, c }))).sort((a, b) => (b.f.at || b.f.id) - (a.f.at || a.f.id)) : [];
   const nav = {
     temp: ['Temporary chat', 'not saved'],
     new: ['New session', ''],
     session: [mission?.title, plural(mission?.chats.length || 0, 'chat')],
+    findings: ['All findings', mission?.title],
     chat: [chat?.title, mission?.title]
   }[at];
 
@@ -344,7 +456,7 @@ function Sage() {
     <>
       {nav ? (
         <nav className="crumbs" aria-label="Sage">
-          <button type="button" className="crumb-back" aria-label={at === 'chat' ? `Back to ${mission.title}` : 'Back'} onClick={back}>←</button>
+          <button type="button" className="crumb-back" aria-label={at === 'chat' || at === 'findings' ? `Back to ${mission.title}` : 'Back'} onClick={back}>←</button>
           <span className="crumb-text">
             <span className="crumb-title">{nav[0]}</span>
             {nav[1] ? <span className="crumb-sub">{nav[1]}</span> : null}
@@ -429,9 +541,22 @@ function Sage() {
           {finds.length ? (
             <>
               <h3 className="k">Found</h3>
-              <ul className="notes">{finds.map((f) => <li key={f.id}><span>{f.text}</span></li>)}</ul>
+              <ul className="rows">
+                <li>
+                  <button type="button" className="row" onClick={() => go('findings')}>
+                    <span className="row-t">All findings</span>
+                    <span className="k">{finds.length}</span>
+                  </button>
+                </li>
+              </ul>
             </>
           ) : null}
+        </div>
+      ) : at === 'findings' ? (
+        <div className="folder findings" key={`f${mission.id}`}>
+          {finds.length ? finds.map(({ f, c }) => (
+            <FindCard key={`${c.id}-${f.id}`} f={f} from={c.title} onOpen={() => { jump.current = f.id; go('chat', mission.id, c.id); }} />
+          )) : <span className="k">Nothing found yet.</span>}
         </div>
       ) : (
         <ol id="chat" ref={list} aria-live="polite" key={chatKey}>
@@ -444,13 +569,15 @@ function Sage() {
             </li>
           ) : null}
           {messages.map((x, i) => (
-            <li key={i} className={x.role === 'user' ? 'user' : x.err ? 'sage err' : 'sage'} data-by={x.by || 'sage'}>
+            <li key={i} className={x.role === 'user' ? 'user' : x.err ? 'sage err' : 'sage'} data-by={x.by || 'sage'} data-find={x.find?.id}>
               {i === messages.length - 1 && x.role !== 'user' && (x.by || 'sage') === 'sage' && busy?.key !== chatKey
                 ? <SageFace mood={x.err ? 'alert' : moodOf(x.content)} className="reply" gaze={false} /> : null}
               {x.acts?.length ? (
                 <ul className="acts">{x.acts.map((a, j) => <li key={j} data-k={a.k}><b>{a.verb}</b>{a.what ? ` ${a.what}` : ''}</li>)}</ul>
               ) : null}
               {x.content}
+              {x.find ? <FindCard f={x.find} /> : null}
+              {x.report ? <ReportCard r={x.report} /> : null}
             </li>
           ))}
           {busy?.key === chatKey ? (
@@ -463,6 +590,12 @@ function Sage() {
 
       {inChat ? (
         <div className="pb">
+          {debug ? (
+            <div className="dbg-fakes" aria-label="Debug: fake replies">
+              <span className="k">debug</span>
+              {DEBUG_FAKES.map((x) => <button key={x.label} type="button" className="btn" disabled={!!busy} onClick={() => fake(x)}>{x.label}</button>)}
+            </div>
+          ) : null}
           <PromptBar
             placeholder={who === 'sage' ? 'Ask Sage' : 'Ask Claude'}
             background="var(--bar)"

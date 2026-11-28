@@ -12,14 +12,25 @@ const CAM_GROUPS = (process.env.CAM_URL || "http://192.168.1.111/capture")
 // working on a rig with no network at all.
 CAM_GROUPS[0]?.push(`http://127.0.0.1:${process.env.PORT || 3000}/capture`);
 const camIdx = CAM_GROUPS.map(() => 0);
+// SETTINGS -> CAMERA LINK (dash.js sends it): "hotspot" = only the phone hotspot's
+// 172.20.10.x, "wired" = only the usb cable above, "auto" = walk every address.
+// IMPORTANT NOTE: matched on the address text; a new network needs its own row here.
+const CAM_NET = { hotspot: (u) => u.includes("//172.20.10."), wired: (u) => u.includes("//127.0.0.1:") };
+let camNet = "auto";
+function setCamNet(m) {
+  camNet = CAM_NET[m] ? m : "auto";
+  camIdx.fill(0);
+  lastFail.fill(0);   // try the new link now, not after the failure throttle
+  console.log("Camera link:", camNet);
+}
 const camCount = CAM_GROUPS.length;
 const sharp = require("sharp");
 
 // try one camera's addresses in turn, sticking to whichever answered last
 async function overCam(cam, fn) {
   const c = CAM_GROUPS[cam] ? cam : 0;
-  const list = CAM_GROUPS[c];
-  let lastErr = new Error("no camera configured");
+  const list = CAM_GROUPS[c].filter(CAM_NET[camNet] || Boolean);
+  let lastErr = new Error(camNet === "auto" ? "no camera configured" : `cam ${c} has no ${camNet} address`);
   for (let i = 0; i < list.length; i++) {
     const idx = (camIdx[c] + i) % list.length;
     try {
@@ -144,11 +155,18 @@ async function pingCam(timeoutMs = 3000, cam = 0) {
       const u = new URL(await resolveCamUrl(url));
       u.pathname = "/control";
       u.search = "";
-      const resp = await fetch(u, { signal: AbortSignal.timeout(timeoutMs) });
-      if (!resp.ok) throw new Error(`cam HTTP ${resp.status}`);
+      // any answer is a live cam: the esp32 firmware 500s a bare /control (no query)
+      await fetch(u, { signal: AbortSignal.timeout(timeoutMs) });
       return true;
     });
   } catch { return false; }
+}
+
+// what the robot's screen says for a cam that answers: the link it answered on
+function camLinkText(cam = 0) {
+  const list = (CAM_GROUPS[cam] || []).filter(CAM_NET[camNet] || Boolean);
+  const u = list[camIdx[cam] % list.length] || "";
+  return u.includes("//127.0.0.1:") ? "USB" : u ? new URL(u).hostname.replace(/\.local$/, "") : "?";   // fits the bar
 }
 
 // ---- headlamp ----
@@ -214,4 +232,4 @@ async function grabFrames(count = 4, gapMs = 1000, cam = 0) {
   return parts;
 }
 
-module.exports = { carveJpeg, upright, setCamRot, setFrameSource, camCount, grabFrame, eyeParts, grabFrames, setLed, getLed, pingCam };
+module.exports = { carveJpeg, upright, setCamRot, setCamNet, camLinkText, setFrameSource, camCount, grabFrame, eyeParts, grabFrames, setLed, getLed, pingCam };

@@ -4,7 +4,7 @@
 // re-run here against the constants in main.ino.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { appSrc, firmwareSrc } from "./source.js";
+import { appSrc, serverSrc, firmwareSrc } from "./source.js";
 
 const ino = firmwareSrc();
 const LOG_N = +ino.match(/#define LOG_N (\d+)/)[1];
@@ -45,8 +45,8 @@ assert.ok(/logEvt\(LOG_BOOT, resetBits\)/.test(ino), "boot event lost its reset 
 for (const c of ["LOG_BOOT", "LOG_BLE_UP", "LOG_BLE_DOWN", "LOG_STALL", "LOG_NOTIFY_FAIL"])
   assert.ok(new RegExp(`case ${c}:`).test(ino), `${c} has no name in logName() — it would dump as "?"`);
 
-const app = appSrc();
-assert.ok(/startsWith\("E:log"\)/.test(app), "dashboard stopped rendering the black box");
-assert.ok(/writeValue\(new TextEncoder\(\)\.encode\("log,"\)\)/.test(app), "dashboard no longer asks for a dump on connect");
+assert.ok(/startsWith\("E:log"\)\) return blackbox/.test(serverSrc()), "server stopped saving the black box");
+assert.ok(/bleWrite\("log,"\)/.test(appSrc()), "dashboard no longer asks for a dump on ble link");
+assert.ok(/usbWrite\("log,"\)/.test(serverSrc()), "usb link no longer asks for a dump");
 
 console.log("black box ok");

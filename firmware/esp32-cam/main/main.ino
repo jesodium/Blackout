@@ -116,6 +116,14 @@ static const struct {
 };
 
 #define WIFI_RETRY_MS 10000
+// After this many failed joins in a row the cam restarts itself (~45 s with no
+// wifi), unless the usb cable asked for a frame within SERIAL_BUSY_MS -- a cam
+// that's working over the cable must not reboot under the feed.
+// IMPORTANT NOTE: ESP.restart() is a soft reset. If a stuck radio ever survives
+// it, esp_deep_sleep(100000) is the harder one (resets everything but RTC).
+#define WIFI_FAILS_TO_RESTART 3
+#define SERIAL_BUSY_MS 60000
+unsigned long lastSerialAsk = 0;
 
 // One join attempt. The radio is cycled off and the NVS copy of the credentials
 // wiped first: a failed join leaves the driver holding the state that just
@@ -141,6 +149,26 @@ static void wifiJoin() {
       Serial.println("WiFi.config failed — falling back to DHCP");
   }
   WiFi.begin(net.ssid, net.pass);
+}
+
+// What the radio can hear, and how the target network looks if it's there. Printed
+// after a failed boot join and on `s` over serial -- "status 6" alone can't tell a
+// 5 GHz-only hotspot from one that refuses us.
+static void wifiScan() {
+  const char *want = NETS[CAM_NETWORK].ssid;
+  WiFi.disconnect();   // a join in progress makes the scan fail (-2); loop() rejoins after
+  delay(100);
+  int n = WiFi.scanNetworks();
+  Serial.printf("scan: %d networks\n", n);
+  bool seen = false;
+  for (int i = 0; i < n; i++) {
+    bool me = WiFi.SSID(i) == want;
+    seen |= me;
+    Serial.printf("  %s ch%-2d %4ddBm auth%d %s\n", me ? "*" : " ", WiFi.channel(i), WiFi.RSSI(i),
+                  (int)WiFi.encryptionType(i), WiFi.SSID(i).c_str());
+  }
+  if (!seen) Serial.println("scan: target network NOT visible (off, hidden, or 5 GHz only)");
+  WiFi.scanDelete();
 }
 #endif
 
@@ -256,12 +284,17 @@ static void serialTick() {
     char ch = Serial.read();
     if (ch != '\n' && ch != '\r') { if (n < sizeof(line) - 1) line[n++] = ch; continue; }
     line[n] = 0; n = 0;
+    lastSerialAsk = millis();
     if (line[0] == 'f') {
       camera_fb_t* fb = esp_camera_fb_get();
       if (!fb) { Serial.println("#ERR no frame"); continue; }
       Serial.printf("\n#JPG %u\n", fb->len);
       Serial.write(fb->buf, fb->len);
       esp_camera_fb_return(fb);
+#if CAM_NETWORK != NET_NONE
+    } else if (line[0] == 's') {
+      wifiScan();
+#endif
     } else if (line[0] == 'v') {
       char var[32]; int val;
       if (sscanf(line + 1, "%31s %d", var, &val) == 2)
@@ -330,6 +363,11 @@ void setup() {
   }
 
 #if CAM_NETWORK != NET_NONE
+  // why a join failed, straight from the driver: 201 no AP found, 15/204 handshake
+  // (wrong password or WPA3-only), 2/3 auth/assoc expired, 202 auth fail
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    Serial.printf("wifi: refused, reason %d\n", info.wifi_sta_disconnected.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   wifiJoin();
   for (int i = 0; i < 30 && WiFi.status() != WL_CONNECTED; i++) {
     for (int j = 0; j < 10; j++) { delay(50); ledUpdate(); }
@@ -339,6 +377,7 @@ void setup() {
     Serial.printf("WiFi FAILED, status=%d — 1=SSID-not-found 4=bad-password\n", WiFi.status());
     ledMode = LED_ERROR;
     Serial.println("loop() keeps retrying — no reset needed");
+    wifiScan();
   }
   const bool netOk = WiFi.status() == WL_CONNECTED;
 #else
@@ -372,7 +411,9 @@ void loop() {
 #if CAM_NETWORK != NET_NONE
   static bool up = false;
   static unsigned long lastTry = 0;
+  static uint8_t fails = 1;   // setup()'s own join already failed to get here
   if (WiFi.status() == WL_CONNECTED) {
+    fails = 0;
     if (!up) {
       up = true;
       MDNS.begin(camName);
@@ -381,6 +422,12 @@ void loop() {
     }
   } else if (millis() - lastTry >= WIFI_RETRY_MS) {
     if (up) { up = false; MDNS.end(); Serial.println("wifi dropped"); }
+    bool cable = lastSerialAsk && millis() - lastSerialAsk < SERIAL_BUSY_MS;
+    if (lastTry && ++fails >= WIFI_FAILS_TO_RESTART && !cable) {
+      Serial.printf("wifi: %d failed joins, restarting\n", fails);
+      delay(50);
+      ESP.restart();
+    }
     lastTry = millis();
     wifiJoin();
   }

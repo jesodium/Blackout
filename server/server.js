@@ -17,6 +17,7 @@ require("./src/sage/claude");  // BRAIN: CLAUDE, headless claude code
 require("./src/flash");
 require("./src/clients");     // sockets
 require("./src/mcp");
+require("./src/autopilot");   // AI drive mode: Sage explores on her own
 const { startLidar } = require("./src/lidar");
 const { connectSerial } = require("./src/link");
 const { MDNS_HOST, startMdns } = require("./src/net");

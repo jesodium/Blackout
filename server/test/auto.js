@@ -16,6 +16,8 @@ assert.ok(s.includes("temp 20-24.4"), s);
 assert.ok(!s.includes("dist"), s);
 assert.strictEqual(snapSummary([]), "no readings");
 
+assert.strictEqual(parseSage('{"text":"on it","auto":"survey the chamber, report sensors"}').auto, "survey the chamber, report sensors");
+assert.strictEqual(parseSage('{"text":"hi","auto":"null"}').auto, null);
 assert.strictEqual(parseSage('{"text":"let me look","tool":"camera"}').tool, "camera");
 assert.strictEqual(parseSage('{"text":"checking","tool":"SENSORS"}').tool, "sensors");
 assert.strictEqual(parseSage('{"text":"hm","action":"analyze"}').tool, "camera");

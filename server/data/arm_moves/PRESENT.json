@@ -2,55 +2,67 @@
  "steps": [
   {
    "ms": 0,
-   "cmd": "armz,"
-  },
-  {
-   "ms": 800,
-   "cmd": "armto,1,110"
-  },
-  {
-   "ms": 800,
-   "cmd": "armto,2,65"
-  },
-  {
-   "ms": 1600,
-   "cmd": "armto,1,75"
-  },
-  {
-   "ms": 1600,
-   "cmd": "armto,2,120"
-  },
-  {
-   "ms": 1600,
-   "cmd": "armto,0,50"
-  },
-  {
-   "ms": 2400,
-   "cmd": "armto,0,130"
-  },
-  {
-   "ms": 3500,
    "cmd": "armto,0,90"
   },
   {
+   "ms": 0,
+   "cmd": "armto,1,90"
+  },
+  {
+   "ms": 0,
+   "cmd": "armto,2,90"
+  },
+  {
+   "ms": 800,
+   "cmd": "armto,1,135"
+  },
+  {
+   "ms": 800,
+   "cmd": "armto,2,40"
+  },
+  {
+   "ms": 1600,
+   "cmd": "armto,1,105"
+  },
+  {
+   "ms": 1600,
+   "cmd": "armto,2,80"
+  },
+  {
+   "ms": 1600,
+   "cmd": "armto,0,20"
+  },
+  {
+   "ms": 2050,
+   "cmd": "armto,1,75"
+  },
+  {
+   "ms": 2050,
+   "cmd": "armto,2,120"
+  },
+  {
+   "ms": 2600,
+   "cmd": "armto,0,160"
+  },
+  {
    "ms": 4300,
-   "cmd": "armto,3,110"
+   "cmd": "armto,0,20"
   },
   {
-   "ms": 5000,
-   "cmd": "armto,3,60"
+   "ms": 6000,
+   "cmd": "armto,0,90"
   },
   {
-   "ms": 5700,
-   "cmd": "armto,3,110"
+   "ms": 6900,
+   "cmd": "armto,0,90"
   },
   {
-   "ms": 6400,
-   "cmd": "armto,3,60"
+   "ms": 6900,
+   "cmd": "armto,1,90"
   },
   {
-   "ms": 7100,
-   "cmd": "armz,"
+   "ms": 6900,
+   "cmd": "armto,2,90"
   }
  ],
  "sage_can_use": true,

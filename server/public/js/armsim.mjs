@@ -5,18 +5,21 @@
 // fails when they drift.
 export const ARM_J = [
   { name: "base", lo: 10, hi: 170, home: 90, dir: -1 },
-  { name: "shoulder", lo: 5, hi: 175, home: 90, dir: 1 },
-  { name: "elbow", lo: 5, hi: 175, home: 90, dir: 1 },
+  { name: "shoulder", lo: 90, hi: 210, home: 90, dir: 1 },
+  { name: "elbow", lo: -30, hi: 90, home: 90, dir: 1 },
   { name: "gripper", lo: 60, hi: 110, home: 90, dir: 1 },
 ];
 export const ARM_DEG_S = 90, ARM_JOG_MS = 1000;
+// Where the drawing (and the slider) starts before any command: the gripper rests
+// closed, closed by hand. Only the picture -- `armz,` still glides it to arm.h's home.
+export const ARM_START = [90, 90, 90, 60];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export function armSim() {
   const s = {
     on: true, live: false,
-    j: ARM_J.map((d) => ({ pos: d.home, goal: NaN, spd: 0, last: 0, limp: false, limpGoal: false })),
+    j: ARM_J.map((d, i) => ({ pos: ARM_START[i], goal: NaN, spd: 0, last: 0, limp: false, limpGoal: false })),
   };
   const stopAll = () => { s.live = false; s.j.forEach((j) => Object.assign(j, { spd: 0, last: 0, goal: NaN, limpGoal: false })); };
   const liveOn = () => { if (s.on) s.live = true; };

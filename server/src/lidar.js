@@ -74,6 +74,19 @@ function scan(now = Date.now()) {
   return Array.from(dist, (mm, i) => (now - seen[i] > BIN_STALE_MS ? 0 : mm));
 }
 
+// nearest return per 45° sector, for the autopilot prompt. 0° is dead ahead, clockwise.
+// null when the lidar isn't live; a sector with no return reads "open".
+const SECTORS = ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left"];
+function ring() {
+  if (status.state !== "live") return null;
+  const s = scan(), near = SECTORS.map(() => 0);
+  s.forEach((mm, deg) => {
+    const i = Math.floor(((deg + 22.5) % 360) / 45);
+    if (mm && (!near[i] || mm < near[i])) near[i] = mm;
+  });
+  return SECTORS.map((n, i) => `${n} ${near[i] ? Math.round(near[i] / 10) + " cm" : "open"}`).join(", ");
+}
+
 // ---- status ----
 let status = { state: "none", model: null, port: null };
 function setStatus(state, model = null, port = null) {
@@ -201,7 +214,7 @@ function startLidar() {
   tick();
 }
 
-module.exports = { startLidar, heldPort };
+module.exports = { startLidar, heldPort, ring };
 
 // ---- selftest ----
 if (require.main === module && process.argv.includes("--selftest")) {

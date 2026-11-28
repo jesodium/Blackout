@@ -25,4 +25,4 @@ app.post("/api/arm-play", (req, res) => {
   res.json({ ok: true, name });
 });
 
-module.exports = { playTake, stopTake };
+module.exports = { playTake, stopTake, send };

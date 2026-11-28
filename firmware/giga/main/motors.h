@@ -13,8 +13,9 @@ void tank(int l, int r) {
 void forward(uint8_t speed) { tank(speed, speed); }
 void back(uint8_t speed)    { tank(-speed, -speed); }
 
-void left(uint8_t speed)    { tank(speed, -speed); }
-void right(uint8_t speed)   { tank(-speed, speed); }
+// swapped 2026-11-28: on this chassis tank(+,-) pivots RIGHT (both turns were backwards)
+void left(uint8_t speed)    { tank(-speed, speed); }
+void right(uint8_t speed)   { tank(speed, -speed); }
 
 void halt() { tank(0, 0); }
 

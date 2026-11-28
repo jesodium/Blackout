@@ -18,11 +18,22 @@
 <body>
 <div class="half">
   <header class="bar">
-    <span class="brand">blackout</span>
+    <span class="brand"><i class="mark" aria-hidden="true"></i><span>blackout</span></span>
 
     <div class="tabs" role="tablist">
       <button type="button" role="tab" class="btn" data-tab="dash" aria-selected="true">dash</button>
       <button type="button" role="tab" class="btn" data-tab="blk" aria-selected="false">blk</button>
+    </div>
+
+    <i class="sep" aria-hidden="true"></i>
+
+    <div class="grp">
+      <span class="cap" data-t="drive">drive</span>
+      <div class="tabs" id="drive" role="radiogroup" data-t-title="driveTitle">
+        <button type="button" role="radio" class="btn" data-drive="ai" aria-checked="false">AI</button>
+        <button type="button" role="radio" class="btn" data-drive="remote" aria-checked="false" data-t="remote">remote</button>
+        <button type="button" role="radio" class="btn" data-drive="blk" aria-checked="false">BLK</button>
+      </div>
     </div>
 
     <button type="button" id="link" class="btn link" data-state="off">
@@ -30,19 +41,23 @@
       <span id="link-label">Link robot</span>
     </button>
 
-    <span class="stat" data-t-title="pingTitle">
-      <span class="k" data-t="ping">ping</span> <span id="ping">—</span>
-    </span>
-
-    <span class="stat" id="cams" data-t-title="camsTitle">
-      <span class="k" data-t="cams">cams</span>
-    </span>
+    <!-- one readout per cam that has a feed on the page (dash.js cams), so a hidden cam never shows -->
+    <div class="readouts">
+      <span class="stat" data-t-title="pingTitle"><span class="cap" data-t="ping">ping</span> <span id="ping">—</span></span>
+      <span class="stat" id="cams" data-t-title="camsTitle"><span class="cap" data-t="cams">cams</span></span>
+    </div>
 
     <span class="stat" id="blk-run" aria-live="polite" hidden></span>
 
     <span class="grow"></span>
 
-    <button type="button" id="estop" class="btn estop" data-t-title="stopTitle" data-t="stop">Stop</button>
+    <button type="button" id="finds-btn" class="btn" data-t-title="findings">
+      <i class="i-find" aria-hidden="true"></i>
+      <span class="lbl" data-t="findings">Findings</span>
+      <span class="badge" id="finds-n" hidden></span>
+    </button>
+
+    <button type="button" id="estop" class="btn estop" data-t-title="stopTitle"><i class="sq" aria-hidden="true"></i><span data-t="stop">Stop</span></button>
 
     <button type="button" id="settings" class="btn icon" data-t-title="settings">
       <i class="i-gear" aria-hidden="true"></i>
@@ -97,16 +112,26 @@
       </div>
     </section>
     </div>
-    <!-- test only: Debug menu (electron) shows it -->
-    <section id="debug" aria-labelledby="dbg-h" hidden>
-      <h2 class="k" id="dbg-h">debug</h2>
-      <div class="wasd">
+    <!-- drive mode panel: one block per mode (dash.js setDrive); the Debug menu (electron) forces the pad -->
+    <section id="debug" aria-labelledby="dbg-h">
+      <h2 class="k" id="dbg-h"></h2>
+      <div class="drv-ai" data-for="ai">
+        <input id="auto-goal" data-t-ph="autoGoal" spellcheck="false" maxlength="300">
+        <button type="button" class="btn primary" id="auto-go" data-t="autoStart"></button>
+      </div>
+      <p class="k" data-for="ai"><span id="ai-st"></span> <span id="ai-last"></span></p>
+      <div class="drv-blk" data-for="blk">
+        <select id="blk-pick" data-t-title="blkPick"></select>
+        <button type="button" class="btn primary" id="blk-go" data-t="run"></button>
+        <button type="button" class="btn" id="blk-edit" data-t="edit"></button>
+      </div>
+      <div class="wasd" data-for="remote">
         <button type="button" class="btn" data-drv="fwd" style="grid-area:w">W</button>
         <button type="button" class="btn" data-drv="left" style="grid-area:a">A</button>
         <button type="button" class="btn" data-drv="back" style="grid-area:s">S</button>
         <button type="button" class="btn" data-drv="right" style="grid-area:d">D</button>
       </div>
-      <label class="k">pwm <input type="range" id="dbg-pwm" min="60" max="255" value="160"> <output id="dbg-pwm-v">160</output></label>
+      <label class="k" data-for="remote">pwm <input type="range" id="dbg-pwm" min="60" max="255" value="160"> <output id="dbg-pwm-v">160</output></label>
     </section>
   </main>
   <iframe id="blk" title="BLK editor" hidden></iframe>
@@ -160,7 +185,22 @@
           <label><input type="radio" name="lang" value="es"><span>Español</span></label>
         </div>
       </fieldset>
-      <label class="pref tog"><span data-t="spaceStop">Space bar stops the robot</span><input type="checkbox" name="spaceStop"></label>
+      <fieldset class="pref">
+        <legend data-t="perms">Sage permissions</legend>
+        <div class="seg">
+          <label><input type="radio" name="askFirst" value="0"><span data-t="bypass">Bypass (all prompts off)</span></label>
+          <label><input type="radio" name="askFirst" value="1"><span data-t="askFirst">Ask for permission</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="pref">
+        <legend data-t="camNet">Camera link</legend>
+        <div class="seg">
+          <label><input type="radio" name="camNet" value="auto"><span data-t="camAuto">Auto</span></label>
+          <label><input type="radio" name="camNet" value="hotspot"><span data-t="camHotspot">Phone hotspot</span></label>
+          <label><input type="radio" name="camNet" value="wired"><span data-t="camWired">USB cable</span></label>
+        </div>
+      </fieldset>
+      <label class="pref tog"><span data-t="spaceStop">Double-tap space to stop the robot</span><input type="checkbox" name="spaceStop"></label>
       <label class="pref tog"><span data-t="calm">Reduce animations</span><input type="checkbox" name="calm"></label>
       <div class="pref tog"><span data-t="layout">Sage panel width</span><button type="button" class="btn" id="prefs-reset" data-t="reset">Reset</button></div>
 
@@ -181,6 +221,21 @@
       <button type="submit" form="prefs-form" class="btn primary" id="prefs-save" data-t="save" hidden>Save &amp; restart</button>
     </footer>
   </dialog>
+
+  <!-- every finding + sensor snapshot Sage has logged (agent.js log.jsonl), newest first -->
+  <dialog id="finds" class="wide" aria-label="Findings">
+    <header class="dlg-head">
+      <span><span data-t="findings">Findings</span> <span class="k" id="finds-count"></span></span>
+      <span class="dlg-acts">
+        <button type="button" class="btn" id="finds-clear" data-t="clearAll">Clear</button>
+        <button type="button" class="btn icon" data-close data-t-title="close">✕</button>
+      </span>
+    </header>
+    <ul id="finds-list"></ul>
+  </dialog>
+
+  <!-- Sage's yes/no cards (ask-first mode), dash.js askCard -->
+  <div id="asks" aria-live="assertive"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="js/dash.js"></script>

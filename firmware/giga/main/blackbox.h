@@ -52,7 +52,10 @@ String camState = "not connected";
 
 String hudLevel = "";
 unsigned long connectAt = 0;
-#define HELLO_MS 1500        // the "connected" screen, before the info screen takes over
+// 8s, not 1.5: the full info-screen redraw (~1.7s) landed 3s after connect, inside link
+// setup, and the link died there twice even with the bus pumping BLE (black box, 2026-11-28).
+// IMPORTANT NOTE: test value -- if drops still come ~3s after connect, the screen is innocent.
+#define HELLO_MS 8000        // the "connected" screen, before the info screen takes over
 
 #define BOARD_NAME "BLACKOUT-V4"
 

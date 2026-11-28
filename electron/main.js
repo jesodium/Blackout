@@ -380,6 +380,15 @@ function createWindow() {
   if (process.env.BLACKOUT_FAKE_BLE) win.webContents.on("did-finish-load", startFakeBle);
 }
 
+// pulses the cam adapter's reset line (server/src/camserial.js reset()); the cam is
+// back on wifi or answering the cable ~10 s later
+async function resetCam() {
+  const r = await fetch(`${APP_URL}/api/cam-reset`, { method: "POST" }).then((x) => x.json()).catch((e) => ({ error: e.message }));
+  dialog.showMessageBox(win, r.error
+    ? { type: "warning", message: "Camera not restarted", detail: r.error }
+    : { type: "info", message: "Camera restarting", detail: `Reset sent on ${r.port}. Give it ~10 s.` });
+}
+
 function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -401,7 +410,10 @@ function buildMenu() {
       },
       {
         label: "Debug",
-        submenu: [{ label: "Show debug area", accelerator: "CmdOrCtrl+Shift+D", click: () => win?.webContents.send("debug:toggle") }],
+        submenu: [
+          { label: "Show debug area", accelerator: "CmdOrCtrl+Shift+D", click: () => win?.webContents.send("debug:toggle") },
+          { label: "Restart camera (USB)", click: resetCam },
+        ],
       },
       { role: "windowMenu" },
     ])

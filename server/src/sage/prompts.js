@@ -10,6 +10,7 @@ const CHAT_SYSTEM = loadPrompt("chat.md") + "\n\n" + loadPrompt("robot.md");
 const BLK_SYSTEM = loadPrompt("blk.md");
 
 const PRESENT_SYSTEM = loadPrompt("present.md");
+const AUTO_SYSTEM = loadPrompt("autopilot.md");
 // CONSOLE -> DEMO: interview/stand mode, stacked on every CHAT_SYSTEM and on
 // the analysis. Last value any client sent wins, same as lampAllowed.
 const DEMO_SYSTEM = loadPrompt("demo.md");
@@ -42,4 +43,4 @@ function langLast(msgs) {
   return out;
 }
 
-module.exports = { AI_SYSTEM, CHAT_SYSTEM, BLK_SYSTEM, PRESENT_SYSTEM, demoLine, LANG_INSTRUCT, langMsg, langLast };
+module.exports = { AUTO_SYSTEM, AI_SYSTEM, CHAT_SYSTEM, BLK_SYSTEM, PRESENT_SYSTEM, demoLine, LANG_INSTRUCT, langMsg, langLast };

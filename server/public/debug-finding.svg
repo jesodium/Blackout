@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
+  <rect width="320" height="240" fill="#1b1b1e"/>
+  <path d="M0 240 L110 120 L210 120 L320 240" fill="#26262a"/>
+  <rect x="40" y="70" width="34" height="60" fill="#d33"/>
+  <rect x="36" y="66" width="42" height="68" fill="none" stroke="#facc15" stroke-width="2"/>
+  <text x="160" y="226" fill="#8a8883" font-family="monospace" font-size="12" text-anchor="middle">DEBUG FRAME</text>
+</svg>

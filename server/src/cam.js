@@ -1,9 +1,9 @@
 // The cameras as the server sees them: the cam over its own usb cable re-served
 // at /capture /stream /control, the tunnel relay of the host's feed, where Sage's
 // stills are borrowed from, the mount angle, and the board's cam-connected icon.
-const { app, io, isHost } = require("./http");
+const { app, io, isHost, localReq } = require("./http");
 const { usbWrite } = require("./link");
-const { setFrameSource, setCamRot, pingCam, camCount } = require("./vision");
+const { setFrameSource, setCamRot, pingCam, camCount, camLinkText } = require("./vision");
 const camusb = require("./camserial");
 
 // ---- the cam over usb ----
@@ -100,17 +100,25 @@ app.post("/api/cam-rot", (req, res) => {
   res.json({ ok: true, value: v, cam });
 });
 
+// Debug > Restart camera (USB), electron/main.js
+app.post("/api/cam-reset", async (req, res) => {
+  if (!localReq(req)) return res.status(403).json({ error: "loopback only" });
+  try { res.json({ ok: true, port: await camusb.reset() }); }
+  catch (e) { res.status(409).json({ error: e.message }); }
+});
+
 // the dashboard's cam dots, one bool per camera
 app.get("/api/cams", async (_req, res) =>
   res.json(await Promise.all(Array.from({ length: camCount }, (_, i) => pingCam(1500, i)))));
 
-// the board's panel shows whether the cam answers
-let camConnected = null;
+// the board's panel shows whether the cam answers and over which link
+// (`cam,172.20.10.10` / `cam,USB` / `cam,none`). Re-sent every 30 s even unchanged,
+// so a board that reconnects or reboots isn't left showing the old state.
+let camShown = null, camSentAt = 0;
 setInterval(async () => {
-  const up = await pingCam();
-  if (up === camConnected) return;
-  camConnected = up;
-  const w = `cam,${up ? "connected" : "not connected"}`;
+  const w = `cam,${await pingCam() ? camLinkText() : "none"}`;
+  if (w === camShown && Date.now() - camSentAt < 30000) return;
+  camShown = w; camSentAt = Date.now();
   usbWrite(w);
   io.emit("cmd", w);
 }, 5000);

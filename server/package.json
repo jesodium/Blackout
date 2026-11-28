@@ -25,6 +25,7 @@
     "test:rec": "node test/rec.js",
     "test:elev": "node test/elev.mjs",
     "test:auto": "node test/auto.js",
+    "test:explore": "node test/explore.js",
     "test:mjpeg": "node test/mjpeg.mjs",
     "test:detect": "node test/detect.mjs",
     "test:cam": "node test/cam.mjs",
@@ -38,6 +39,7 @@
     "test:lidar": "node src/lidar.js --selftest",
     "test:mcp": "node mcp.mjs --selftest",
     "mcp": "node mcp.mjs",
+    "mockup": "node tools/mockup.mjs",
     "build:web": "esbuild web/sage.jsx --bundle --minify --format=esm --jsx=automatic --target=chrome120 --define:process.env.NODE_ENV='\"production\"' --outfile=public/js/sage.bundle.js && esbuild web/arm3d.mjs --bundle --minify --format=esm --target=chrome120 --outfile=public/js/arm3d.bundle.js"
   },
   "dependencies": {

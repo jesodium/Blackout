@@ -109,6 +109,8 @@ void handleCmd(String c) {
   else if (c == "tune") { Serial.println("tune: replaying pairing tune"); startPairTune(); }
   else if (c.startsWith("buz,")) setBuzz(c.substring(4).toInt() != 0);
   else if (c.startsWith("cam,")) camState = c.substring(4);
+  else if (c.startsWith("scr,")) setScr(c.substring(4));   // scr,<face>|<big>|<small> caption, bare scr, = sensor grid
+  else if (c.startsWith("lux,")) luxCam = c.substring(4).toFloat();   // the dash's cam-0 light, -1 = none
   else if (c.startsWith("hud,")) {
     int sep = c.indexOf(',', 4);                   // the metrics after it are the panel's own sensors
     hudLevel = (sep < 0) ? c.substring(4) : c.substring(4, sep);

@@ -86,6 +86,7 @@ float distCm = 999;
 #define BH1750_CONT_HRES 0x10
 bool luxOk = false;
 float lux = 0;
+float luxCam = -1;   // `lux,<n>` from the server (cam 0), used when no BH1750
 
 float readLux() {
   if (Wire2.requestFrom(BH1750_ADDR, 2) < 2) return -1;

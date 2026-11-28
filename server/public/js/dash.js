@@ -1,5 +1,5 @@
 import { mjpegSplit } from "./mjpeg.mjs";
-import { ARM_J, armSim } from "./armsim.mjs";
+import { ARM_J, ARM_START, armSim } from "./armsim.mjs";
 import { arm3d } from "./arm3d.bundle.js";
 import { parse as blkParse, run as blkRun, compile as blkCompile, insLine as blkInsLine,
          interp as blkInterp, evalExpr as blkEval, clampArg as blkClamp } from "./blk.mjs";
@@ -17,12 +17,13 @@ const put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 // (her replies follow "lang"). Move these into sage.jsx too if that matters.
 const T = {
   en: {
-    link: "Link robot", linking: "Linking…", linked: "Linked", stop: "Stop", stopTitle: "Emergency stop (Space)",
+    link: "Link robot", linking: "Linking…", linked: "Linked", stop: "Stop", stopTitle: "Emergency stop (double-tap Space)",
     settings: "Settings", close: "Close", cancel: "Cancel", ping: "ping", pingTitle: "Packet latency",
+    drive: "drive", findings: "Findings", clearAll: "Clear", clearAsk: "Clear every logged finding?", noFindings: "Nothing logged yet. Sage's findings and sensor snapshots land here.",
     cams: "cams", camsTitle: "Cameras", up: "up", down: "down", scanning: "scanning…", inRange: "in range",
     noRobots: "no robots in range yet", unnamed: "unnamed", online: "online", offline: "offline",
     theme: "Theme", dark: "Dark", light: "Light", system: "Match system", language: "Language",
-    spaceStop: "Space bar stops the robot", calm: "Reduce animations", layout: "Sage panel width", reset: "Reset",
+    spaceStop: "Double-tap space to stop the robot", calm: "Reduce animations", layout: "Sage panel width", reset: "Reset",
     advanced: "Advanced", envNote: "API keys live in server/.env. Edit it and restart the server.",
     save: "Save & restart", saving: "saving…", saveFailed: "save failed",
     temp: "temperature", humid: "humidity", dist: "distance", pressure: "pressure", alt: "altitude", lux: "light", gas: "gas index",
@@ -33,14 +34,20 @@ const T = {
     armLive: "live", armLimp: "limp", armLocked: "locked", armView: "Arm, as the board believes it is. Drag to orbit, double-click to reset.",
     open: "open", regClose: "reg close", closeLock: "close lock", home: "home", noTakes: "no recorded takes",
     armOff: "disable arm", armOn: "enable arm",
+    perms: "Sage permissions", bypass: "Bypass (all prompts off)", askFirst: "Ask for permission", camNet: "Camera link", camAuto: "Auto", camHotspot: "Phone hotspot", camWired: "USB cable", yes: "Yes", no: "No", sageWants: "Sage wants to",
+    askWhat: { lamp: "set the lamp to", claude: "hand this to Claude:", move: "drive:", arm: "move the arm:", camera: "look through the camera", armcam: "look through the gripper camera", sensors: "read the sensors", finding: "log a finding:", snapshot: "save a snapshot:" },
+    remote: "remote", driveTitle: "Who drives: Sage (AI), you (remote, WASD) or BLK programs",
+    driveAi: "AI · Sage drives", driveBlk: "BLK · programs drive", aiIdle: "Ask Sage in chat to go somewhere.", aiOff: "Link the robot first.",
+    aiLast: "last move:", autoGoal: "task (empty = general recon)", autoStart: "Start", autoStop: "Stop AI", autoIdle: "Sage drives herself: looks, makes one small move, looks again.", run: "Run", edit: "Edit", blkPick: "BLK program", noBlk: "no programs saved",
   },
   es: {
-    link: "Conectar robot", linking: "Conectando…", linked: "Conectado", stop: "Parar", stopTitle: "Parada de emergencia (Espacio)",
+    link: "Conectar robot", linking: "Conectando…", linked: "Conectado", stop: "Parar", stopTitle: "Parada de emergencia (doble Espacio)",
     settings: "Ajustes", close: "Cerrar", cancel: "Cancelar", ping: "ping", pingTitle: "Latencia de paquetes",
+    drive: "conducción", findings: "Hallazgos", clearAll: "Borrar", clearAsk: "¿Borrar todos los hallazgos?", noFindings: "Todavía no hay nada. Aquí llegan los hallazgos de Sage y las instantáneas de sensores.",
     cams: "cámaras", camsTitle: "Cámaras", up: "activa", down: "caída", scanning: "buscando…", inRange: "al alcance",
     noRobots: "todavía no hay robots al alcance", unnamed: "sin nombre", online: "en línea", offline: "sin conexión",
     theme: "Tema", dark: "Oscuro", light: "Claro", system: "Como el sistema", language: "Idioma",
-    spaceStop: "La barra espaciadora detiene el robot", calm: "Reducir animaciones", layout: "Ancho del panel de Sage", reset: "Restablecer",
+    spaceStop: "Doble toque de espacio detiene el robot", calm: "Reducir animaciones", layout: "Ancho del panel de Sage", reset: "Restablecer",
     advanced: "Avanzado", envNote: "Las claves de API están en server/.env. Edítalo y reinicia el servidor.",
     save: "Guardar y reiniciar", saving: "guardando…", saveFailed: "no se pudo guardar",
     temp: "temperatura", humid: "humedad", dist: "distancia", pressure: "presión", alt: "altitud", lux: "luz", gas: "índice de gas",
@@ -51,6 +58,11 @@ const T = {
     armLive: "activo", armLimp: "suelto", armLocked: "bloqueado", armView: "Brazo, según lo que cree la placa. Arrastra para girar, doble clic para restablecer.",
     open: "abrir", regClose: "cerrar suave", closeLock: "cerrar fijo", home: "inicio", noTakes: "sin movimientos grabados",
     armOff: "desactivar brazo", armOn: "activar brazo",
+    perms: "Permisos de Sage", bypass: "Sin preguntar (todo permitido)", askFirst: "Pedir permiso", camNet: "Conexión de cámara", camAuto: "Auto", camHotspot: "Hotspot del teléfono", camWired: "Cable USB", yes: "Sí", no: "No", sageWants: "Sage quiere",
+    askWhat: { lamp: "poner la lámpara en", claude: "pasarle esto a Claude:", move: "conducir:", arm: "mover el brazo:", camera: "mirar por la cámara", armcam: "mirar por la cámara de la pinza", sensors: "leer los sensores", finding: "registrar un hallazgo:", snapshot: "guardar una instantánea:" },
+    remote: "remoto", driveTitle: "Quién conduce: Sage (IA), tú (remoto, WASD) o programas BLK",
+    driveAi: "IA · Sage conduce", driveBlk: "BLK · conducen los programas", aiIdle: "Pídele a Sage en el chat que vaya a algún sitio.", aiOff: "Conecta el robot primero.",
+    aiLast: "último movimiento:", autoGoal: "tarea (vacío = reconocimiento general)", autoStart: "Iniciar", autoStop: "Parar IA", autoIdle: "Sage conduce sola: mira, hace un movimiento pequeño, vuelve a mirar.", run: "Ejecutar", edit: "Editar", blkPick: "Programa BLK", noBlk: "no hay programas guardados",
   },
 };
 const t = (k) => (T[get("lang", "en")] || T.en)[k] ?? T.en[k];
@@ -63,11 +75,40 @@ function applyPrefs() {
   root.lang = get("lang", "en");
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
   document.querySelectorAll("[data-t-title]").forEach((el) => { el.title = el.ariaLabel = t(el.dataset.tTitle); });
+  document.querySelectorAll("[data-t-ph]").forEach((el) => { el.placeholder = el.ariaLabel = t(el.dataset.tPh); });
   $("ble-list").dataset.empty = t("noRobots");
 }
 osLight.addEventListener("change", applyPrefs);
 applyPrefs();
 socket.emit("set-language", get("lang", "en"));   // the server's own blurts/analysis
+// ask-first lives on the server (it gates the autopilot too); re-sent on every (re)connect
+// since a server restart forgets it. IMPORTANT NOTE: last dashboard to connect wins.
+socket.on("connect", () => socket.emit("set-ask", get("askFirst", "0") === "1"));
+socket.on("connect", () => socket.emit("set-cam-net", get("camNet", "auto")));
+
+// ---- Sage's permission cards ----
+// one card per ask; the server's sage-confirm ones answer back over the socket, a local
+// one (her chat move in AI mode) just resolves. Gone after 60s, same as the server's NO.
+function askCard(name, arg, answer) {
+  return new Promise((res) => {
+    const card = document.createElement("div");
+    card.className = "ask";
+    const p = document.createElement("p");
+    p.textContent = `${t("sageWants")} ${t("askWhat")[name] || name}${arg ? " " + arg : ""}`;
+    const row = document.createElement("div");
+    const done = (ok) => { clearTimeout(to); card.remove(); answer?.(ok); res(ok); };
+    for (const [k, ok] of [["no", false], ["yes", true]]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = ok ? "btn primary" : "btn"; b.textContent = t(k);
+      b.onclick = () => done(ok);
+      row.append(b);
+    }
+    const to = setTimeout(() => done(false), 60000);
+    card.append(p, row);
+    $("asks").append(card);
+  });
+}
+socket.on("sage-confirm", ({ id, name, arg }) => askCard(name, arg, (ok) => socket.emit("sage-confirm-res", { id, ok })));
 
 // ---- link robot ----
 // Web Bluetooth to the Giga; every notify line is forwarded to the server, same as before.
@@ -92,12 +133,15 @@ const forward = (e) => fetch("/api/mega/sensor", {
 
 // `stop` waits for the ack so it can't be dropped; so does the blk upload, the ack is
 // what paces `blk,i,` lines so they can't outrun the board's parser. Everything else
-// is fire-and-forget
+// is fire-and-forget. One at a time, though: Web Bluetooth rejects a write while
+// another is in flight ("GATT operation already in progress"), so a take's
+// same-millisecond steps (shoulder + elbow + base) used to lose all but the first.
+let bleQ = Promise.resolve();
 const bleWrite = (w) => {
   if (!cmdChar) return;
   const buf = new TextEncoder().encode(w);
-  return (w === "stop" || w.startsWith("blk,") || !cmdChar.writeValueWithoutResponse ? cmdChar.writeValue(buf) : cmdChar.writeValueWithoutResponse(buf))
-    .catch((e) => console.error("ble write", w, e));
+  return (bleQ = bleQ.then(() => (w === "stop" || w.startsWith("blk,") || !cmdChar.writeValueWithoutResponse ? cmdChar.writeValue(buf) : cmdChar.writeValueWithoutResponse(buf)))
+    .catch((e) => console.error("ble write", w, e)));
 };
 
 // ---- electron ble picker ----
@@ -143,6 +187,9 @@ async function link() {
     char.addEventListener("characteristicvaluechanged", forward);
     device.addEventListener("gattserverdisconnected", unlink);
     await fetch("/api/bridge/start", { method: "POST" });
+    // notifications are up, so ask for the black box: the reason for the last
+    // drop lands in data/blackbox.log before the next run starts (usb does the same)
+    bleWrite("log,");
   } catch (e) { console.error(e); picker.close(); device?.gatt?.disconnect(); device = cmdChar = null; }
   poll();
 }
@@ -253,6 +300,7 @@ async function cams() {
   const box = $("cams");
   box.querySelectorAll(".dot").forEach((d) => d.remove());
   up.forEach((ok, i) => {
+    if (!document.querySelector(`.feed[data-cam="${i}"]`)) return;   // a cam with no feed on the page (arm cam, off for now)
     const d = document.createElement("span");
     d.className = "dot";
     d.dataset.up = ok;
@@ -262,6 +310,47 @@ async function cams() {
 }
 cams();
 setInterval(cams, 5000);
+
+// ---- findings ----
+// agent.js logs each one (GET /api/findings, newest first) and pushes new ones on
+// sage-finding; the badge counts the ones that landed since the list was last open.
+const finds = $("finds"), findsList = $("finds-list");
+let findsAll = [], unseen = 0;
+const fmtAt = (ms) => new Date(ms).toLocaleTimeString(get("lang", "en"), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function findItem(f) {
+  const li = document.createElement("li");
+  if (f.snap) li.dataset.snap = "";
+  const [tag, ...rest] = String(f.text || "").split(/:\s*/);
+  li.innerHTML = `${f.img ? `<a href="${f.img}" target="_blank" rel="noopener"><img alt="" loading="lazy"></a>` : ""}<div><b></b><p></p><time class="k"></time></div>`;
+  if (f.img) li.querySelector("img").src = f.img;
+  li.querySelector("b").textContent = rest.length ? tag : (f.snap ? "SNAPSHOT" : "FINDING");
+  li.querySelector("p").textContent = rest.length ? rest.join(": ") : tag;
+  li.querySelector("time").textContent = fmtAt(f.timestamp);
+  return li;
+}
+function drawFinds() {
+  findsList.replaceChildren(...findsAll.map(findItem));
+  findsList.dataset.empty = t("noFindings");
+  $("finds-count").textContent = findsAll.length || "";
+  $("finds-n").hidden = !unseen;
+  $("finds-n").textContent = unseen > 99 ? "99+" : unseen;
+}
+const loadFinds = () => fetch("/api/findings").then((r) => r.json()).then((a) => { findsAll = a; drawFinds(); }).catch(() => {});
+socket.on("sage-finding", (f) => {
+  findsAll.unshift(f);
+  if (!finds.open) unseen++;
+  drawFinds();
+  if (finds.open) findsList.firstChild?.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+});
+$("finds-btn").onclick = () => { unseen = 0; drawFinds(); finds.showModal(); };
+finds.querySelector("[data-close]").onclick = () => finds.close();
+finds.addEventListener("click", (e) => { if (e.target === finds) finds.close(); });   // backdrop
+$("finds-clear").onclick = async () => {
+  if (!findsAll.length || !confirm(t("clearAsk"))) return;
+  await fetch("/api/findings", { method: "DELETE" }).catch(() => {});
+  loadFinds();
+};
+socket.on("connect", loadFinds);
 
 // ---- camera feeds ----
 // One group per camera, tried in order, same as CAM_URL in vision.js. location.host is
@@ -276,6 +365,10 @@ const CAM_HOSTS = [
 const TUNNEL = location.protocol === "https:";
 const camUrl = (h) => `${h === location.host ? location.protocol : "http:"}//${h.includes(":") ? h : h + ":81"}/stream`;
 const camKey = (k, cam) => k + (cam || "");   // cam 0 keeps the old unsuffixed keys
+// SETTINGS -> CAMERA LINK, same rows as CAM_NET in vision.js
+const CAM_NET = { hotspot: (h) => h.startsWith("172.20.10."), wired: (h) => h === location.host };
+const camHosts = (cam) => CAM_HOSTS[cam].filter(CAM_NET[get("camNet", "auto")] || Boolean);
+const feedsRestart = new Set();
 const frames = [];
 const feedText = (s) => t({ live: "live", down: "noSignal" }[s] || "scanning");
 socket.on("cam-frame", (cam, ack) => {
@@ -284,7 +377,8 @@ socket.on("cam-frame", (cam, ack) => {
 });
 
 function feed(box) {
-  const cam = +box.dataset.cam, img = box.querySelector("img"), list = CAM_HOSTS[cam];
+  const cam = +box.dataset.cam, img = box.querySelector("img");
+  let list = camHosts(cam);
   const st = (s) => { box.dataset.state = s; box.querySelector(".st").textContent = feedText(s); };
   let i = Math.max(0, list.indexOf(get(camKey("camHost", cam))));
 
@@ -304,7 +398,8 @@ function feed(box) {
   let curHost = list[i];
   const PICKS = [
     ["wb_mode", 0, [[0, "auto"], [1, "sunny"], [2, "cloudy"], [3, "office"], [4, "home"]]],
-    ["framesize", 8, [[8, "SVGA 800×600"], [6, "VGA 640×480"], [5, "CIF 400×296"], [4, "QVGA 320×240"]]],
+    // esp32-camera 3.x enum (core 3.3.10) -- the old 8/6/5/4 were CIF/QVGA/240x240/HQVGA
+    ["framesize", 11, [[11, "SVGA 800×600"], [10, "VGA 640×480"], [8, "CIF 400×296"], [6, "QVGA 320×240"]]],
   ];
   const SLIDERS = [["brightness", -2, 2, -1], ["contrast", -2, 2, -1], ["saturation", -2, 2, 0], ["ae_level", -2, 2, 0], ["quality", 4, 30, 10], ["led", 0, 255, 15]];
   const ctrl = (k, v) => fetch(`http://${curHost}/control?var=${k}&val=${v}`).catch(() => {});
@@ -332,7 +427,12 @@ function feed(box) {
   gear.onclick = () => { pop.hidden = !pop.hidden; gear.setAttribute("aria-expanded", !pop.hidden); };
 
   const run = async () => {
+    list = camHosts(cam);
+    if (i < 0 || i >= list.length) i = 0;
+    if (!list.length) { st("down"); return void setTimeout(run, 2000); }   // e.g. arm cam on "USB cable": it has no cable path
     const host = curHost = list[i], ctl = new AbortController();
+    const restart = () => { i = -1; ctl.abort(); };   // -1: the not-shown step below lands it on 0
+    feedsRestart.add(restart);
     let last = Date.now(), shown = null;
     st("loading");
     // no first frame in 12s, or a live feed silent for 5s: drop it and reconnect
@@ -361,6 +461,7 @@ function feed(box) {
       }
     } catch {}
     clearInterval(dog);
+    feedsRestart.delete(restart);
     st("down");
     if (!shown) i = (i + 1) % list.length;   // never answered: try its next address
     setTimeout(run, 2000);
@@ -477,7 +578,7 @@ $("arm-joints").replaceChildren(...ARM_J.map((d, i) => {
   const row = document.createElement("div");
   row.className = "arm-j";
   row.innerHTML = `<span class="k" data-t="${d.name}">${t(d.name)}</span><button type="button" class="btn icon" aria-label="−">−</button>`
-    + `<input type="range" min="${d.lo}" max="${d.hi}" step="1" value="${d.home}"><button type="button" class="btn icon" aria-label="+">+</button><output class="k">${d.home}°</output>`;
+    + `<input type="range" min="${d.lo}" max="${d.hi}" step="1" value="${ARM_START[i]}"><button type="button" class="btn icon" aria-label="+">+</button><output class="k">${ARM_START[i]}°</output>`;
   const [, dn, rng, up] = row.children;
   [[dn, -100], [up, 100]].forEach(([b, v]) => { b.dataset.hold = `${i},${v * d.dir}`; });
   rng.setAttribute("aria-labelledby", "arm-h");
@@ -576,11 +677,14 @@ function estop() {
   fetch("/api/claude/stop", { method: "POST" }).catch(() => {});
 }
 $("estop").addEventListener("click", estop);
+// two taps inside SPACE_GAP_MS; one stray tap does nothing. Key repeat doesn't count as a tap.
+const SPACE_GAP_MS = 400;
+let spaceAt = 0;
 window.addEventListener("keydown", (e) => {
-  if (e.key !== " " || get("spaceStop", "1") !== "1" || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key !== " " || e.repeat || get("spaceStop", "1") !== "1" || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(e.target.tagName)) return;
   e.preventDefault();
-  estop();
+  if (e.timeStamp - spaceAt < SPACE_GAP_MS) { spaceAt = 0; estop(); } else spaceAt = e.timeStamp;
 });
 
 // ---- settings ----
@@ -592,6 +696,8 @@ async function openPrefs() {
   form.elements.lang.value = get("lang", "en");
   form.elements.spaceStop.checked = get("spaceStop", "1") === "1";
   form.elements.calm.checked = get("calm", "0") === "1";
+  form.elements.askFirst.value = get("askFirst", "0");
+  form.elements.camNet.value = get("camNet", "auto");
   if (window.blackout) {
     $("prefs-web").hidden = true;
     keys.hidden = false;
@@ -607,6 +713,12 @@ window.blackout?.onSettingsOpen(openPrefs);   // menu: Options… (Cmd/Ctrl+,)
 prefs.querySelector("[data-close]").onclick = () => prefs.close();
 prefs.addEventListener("click", (e) => { if (e.target === prefs) prefs.close(); });   // backdrop
 form.addEventListener("change", ({ target: el }) => {
+  if (el.name === "askFirst") { put("askFirst", el.value); return void socket.emit("set-ask", el.value === "1"); }
+  if (el.name === "camNet") {
+    put("camNet", el.value);
+    socket.emit("set-cam-net", el.value);
+    return void feedsRestart.forEach((f) => f());   // drop the open streams, reconnect on the new link
+  }
   if (!["theme", "lang", "spaceStop", "calm"].includes(el.name)) return;
   put(el.name, el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value);
   applyPrefs();
@@ -615,6 +727,7 @@ form.addEventListener("change", ({ target: el }) => {
   document.querySelectorAll(".feed[data-cam]").forEach((b) => { b.querySelector(".st").textContent = feedText(b.dataset.state); });
   lid.querySelector(".st").textContent = lidText();
   sageState();
+  drivePanel();
   if (el.name === "lang") socket.emit("set-language", el.value);
 });
 $("prefs-reset").onclick = () => { setSage(null); keepSage(null); };
@@ -784,6 +897,7 @@ async function playBlk(text) {
 // robot_blk from mcp.js: only the tab that can actually drive takes it
 socket.on("blk-run", async ({ text, usb }, ack) => {
   if (!usb && !cmdChar) return ack({ skip: true });
+  if (driveMode() === "remote") return ack({ error: "dashboard is in remote drive mode -- switch it to AI or BLK" });
   ack(await playBlk(text));
 });
 
@@ -820,13 +934,15 @@ document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => tab(b.d
 window.addEventListener("message", (e) => {
   if (e.source !== blk.contentWindow) return;
   if (e.data === "blk:close") tab("dash");
-  if (e.data?.type === "blk:run" && e.data.name) {
-    if (linkBtn.dataset.state !== "on") return blkNote("blk: link the robot first");
-    tab("dash");   // watch it on the cams
-    fetch("/api/blk/" + encodeURIComponent(e.data.name)).then((r) => r.ok ? r.text() : Promise.reject())
-      .then(playBlk).catch(() => blkNote("blk: couldn't load " + e.data.name));
-  }
+  if (e.data?.type === "blk:run" && e.data.name) runBlkFile(e.data.name);
 });
+function runBlkFile(name) {
+  if (linkBtn.dataset.state !== "on") return blkNote("blk: link the robot first");
+  if (driveMode() !== "blk") return blkNote("blk: switch drive mode to BLK first");
+  tab("dash");   // watch it on the cams
+  fetch("/api/blk/" + encodeURIComponent(name)).then((r) => r.ok ? r.text() : Promise.reject())
+    .then(playBlk).catch(() => blkNote("blk: couldn't load " + name));
+}
 tab(get("tab", "dash"));
 
 // ---- debug ----
@@ -851,19 +967,94 @@ document.querySelectorAll("[data-drv]").forEach((b) => {
 $("dbg-pwm").oninput = (e) => { $("dbg-pwm-v").value = e.target.value; };
 window.addEventListener("keydown", (e) => {
   const v = DRV_KEYS[e.key.toLowerCase()];
-  if (!v || $("debug").hidden || $("main").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!v || !padOn() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   e.preventDefault();
   drv(v);
 });
 window.addEventListener("keyup", (e) => { if (DRV_KEYS[e.key.toLowerCase()] === drvHeld) drv(null); });
 window.addEventListener("blur", () => drvHeld && drv(null));
-const debugShow = (on) => { $("debug").hidden = !on; put("debug", on ? "1" : "0"); if (!on && drvHeld) drv(null); };
+const padOn = () => !$("main").hidden && document.querySelector(".wasd").hasAttribute("data-on");
+const debugShow = (on) => {
+  put("debug", on ? "1" : "0");
+  drivePanel();
+  window.dispatchEvent(new CustomEvent("blackout-debug", { detail: on }));   // sage.jsx's fake-reply buttons
+};
 debugShow(get("debug", "0") === "1");
 // menu: Debug › Show debug area. It's the last grid row, under the fold, so scroll to it
 window.blackout?.onDebugToggle?.(() => {
-  debugShow($("debug").hidden);
-  if ($("debug").hidden) return;
+  debugShow(get("debug", "0") !== "1");
   if ($("main").hidden) tab("dash");
   requestAnimationFrame(() => $("debug").scrollIntoView({ behavior: "smooth", block: "nearest" }));
+});
+
+// ---- drive mode ----
+// who may move the rover: Sage's "move" BLK (sage.jsx sends moves:true only in ai),
+// the WASD pad (remote), or BLK programs from the editor (blk). Sage's robot_blk
+// (Claude/mcp) runs in ai and blk. Switching stops whatever the last mode had going.
+// IMPORTANT NOTE: per browser (localStorage); a second dashboard keeps its own mode
+function driveMode() { return get("drive", "blk"); }
+function setDrive(m, boot) {
+  if (!boot && m !== driveMode()) estop();
+  put("drive", m);
+  document.querySelectorAll("[data-drive]").forEach((b) => b.setAttribute("aria-checked", b.dataset.drive === m));
+  drivePanel();
+  if (m === "blk") blkList();
+}
+// the panel under the cams: Sage's state in ai, a program picker in blk, the pad in remote
+function drivePanel() {
+  const m = driveMode(), pad = m === "remote" || get("debug", "0") === "1";
+  $("dbg-h").textContent = t({ ai: "driveAi", blk: "driveBlk", remote: "remote" }[m]);
+  $("debug").querySelectorAll("[data-for]").forEach((el) => el.toggleAttribute("data-on", el.dataset.for === m || (el.dataset.for === "remote" && pad)));
+  if (!pad && drvHeld) drv(null);
+  autoShow();
+}
+// ---- autopilot (AI mode) ----
+// src/autopilot.js runs the loop server-side; this just starts/stops it and voices her lines
+var auto = { on: false };   // var + auto?. : drivePanel runs at boot, above this line (let would throw)
+function autoShow() {
+  $("auto-go").textContent = t(auto?.on ? "autoStop" : "autoStart");
+  $("auto-go").classList.toggle("estop", !!auto?.on);
+  $("auto-goal").disabled = !!auto?.on;
+  if (!auto?.on) $("ai-st").textContent = t(linkBtn.dataset.state === "on" ? "autoIdle" : "aiOff");
+}
+socket.on("auto", (s) => {
+  auto = s;
+  if (s.on) $("ai-st").textContent = `${s.step}/${s.max}`;
+  else if (s.why) $("ai-last").textContent = s.why;
+  autoShow();
+});
+// explore.js: her lines between the demo's fixed moves
+socket.on("sage-say", ({ text }) => blkIo(() => false, () => {}).say(text));
+socket.on("auto-say", ({ text, finding, step }) => {
+  $("ai-st").textContent = `${step}/${auto.max || "?"}`;
+  $("ai-last").textContent = finding ? `${text} · ${finding}` : text;
+  blkIo(() => false, () => {}).say(text);
+});
+$("auto-go").onclick = () => {
+  if (auto.on) return void post("/api/auto", { stop: true });
+  if (linkBtn.dataset.state !== "on") return void ($("ai-last").textContent = t("aiOff"));
+  post("/api/auto", { goal: $("auto-goal").value }).then((r) => r.json())
+    .then((d) => d.error && ($("ai-last").textContent = d.error)).catch(() => {});
+};
+async function blkList() {
+  const pick = $("blk-pick"), was = pick.value || get("blkPick", "");
+  const { files = [] } = await fetch("/api/blk").then((r) => r.json()).catch(() => ({}));
+  pick.replaceChildren(...files.map((f) => new Option(f, f, false, f === was)));
+  if (!files.length) pick.append(new Option(t("noBlk"), ""));
+  $("blk-go").disabled = !files.length;
+}
+$("blk-pick").onchange = (e) => put("blkPick", e.target.value);
+$("blk-go").onclick = () => $("blk-pick").value && runBlkFile($("blk-pick").value);
+$("blk-edit").onclick = () => tab("blk");
+new MutationObserver(drivePanel).observe(linkBtn, { attributes: true, attributeFilter: ["data-state"] });
+document.querySelectorAll("[data-drive]").forEach((b) => b.onclick = () => setDrive(b.dataset.drive));
+setDrive(driveMode(), true);
+// sage.jsx: her move goes through /api/blk-run so mcp.js's distance guard applies, then back here
+window.addEventListener("sage-move", async ({ detail: text }) => {
+  if (driveMode() !== "ai" || auto.on) return;   // the autopilot owns the wheels while it runs
+  if (get("askFirst", "0") === "1" && !await askCard("move", text.replace(/\n/g, " · "))) return;
+  $("ai-last").textContent = `${t("aiLast")} ${text.replace(/\n/g, " · ")}`;
+  post("/api/blk-run", { text }).then((r) => r.json()).then((d) => d.error && blkNote("sage move: " + d.error))
+    .catch(() => blkNote("sage move failed"));
 });

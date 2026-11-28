@@ -9,6 +9,9 @@ const state = {
   // CONSOLE -> DEMO and CONSOLE -> SAGE LAMP: last value any client sent wins
   demoMode: false,
   lampAllowed: true,
+  // Settings -> Sage permissions. false = bypass: every askConfirm() is an instant yes
+  // (lamp, Claude hand-off, autopilot moves). true = a yes/no card for each, tools too.
+  askFirst: false,
 };
 
 // a packet older than 10s is not "now"

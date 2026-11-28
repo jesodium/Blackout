@@ -32,13 +32,33 @@ function lastImage(messages) {
   return null;
 }
 
+// every finding and snapshot, one json line each, for the dashboard's FINDINGS list.
+// Lives next to the stills, so it's gitignored mission output like them.
+const FINDINGS_LOG = path.join(FINDINGS_DIR, "log.jsonl");
+function logFinding(f) {
+  try { fs.appendFileSync(FINDINGS_LOG, JSON.stringify(f) + "\n"); }
+  catch (e) { console.error("finding log:", e.message); }
+  io.emit("sage-finding", f);
+}
+// IMPORTANT NOTE: reads the whole log per call; fine for a demo's worth, cap or rotate if runs pile up
+function readFindings() {
+  try {
+    return fs.readFileSync(FINDINGS_LOG, "utf8").split("\n").filter(Boolean)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+const clearFindings = () => { try { fs.unlinkSync(FINDINGS_LOG); } catch {} };
+
 let lastFinding = { text: "", at: 0 };
 const FINDING_DEDUPE_MS = 5 * 60 * 1000;
 
-function recordFinding(text, dataUrl) {
+// returns the still's /findings/ path (or null) so the chat can show the finding card.
+// No frame in this turn (she didn't look): grab one now, so a finding always has a picture.
+async function recordFinding(text, dataUrl) {
   const at = Date.now();
-  if (text === lastFinding.text && at - lastFinding.at < FINDING_DEDUPE_MS) return;
-  lastFinding = { text, at };
+  if (text === lastFinding.text && at - lastFinding.at < FINDING_DEDUPE_MS) return lastFinding.img;
+  lastFinding = { text, at, img: null };
+  if (!dataUrl) dataUrl = (await eyeParts(0).catch(() => []))[0]?.image_url?.url || null;
   let img = null;
   const b64 = dataUrl?.startsWith("data:image/jpeg;base64,")
     ? dataUrl.slice("data:image/jpeg;base64,".length) : null;
@@ -49,8 +69,10 @@ function recordFinding(text, dataUrl) {
       img = `/findings/${file}`;
     } catch (e) { console.error("finding still:", e.message); }
   }
-  io.emit("sage-finding", { id: `${at}-${Math.random()}`, text, img, timestamp: at });
+  lastFinding.img = img;
+  logFinding({ id: `${at}-${Math.random()}`, text, img, timestamp: at });
   recorder.mark("finding", text);
+  return img;
 }
 
 // ---- headlamp ----
@@ -79,7 +101,7 @@ function takeSnapshot(reason) {
   try { fs.writeFileSync(path.join(SNAP_DIR, `${at}.json`), JSON.stringify({ at, reason, packets })); }
   catch (e) { console.error("snapshot:", e.message); }
   const text = `SNAPSHOT: ${reason} — ${snapSummary(packets)}`;
-  io.emit("sage-finding", { id: `${at}-snap`, text, img: null, timestamp: at });
+  logFinding({ id: `${at}-snap`, text, img: null, timestamp: at, snap: true });
   recorder.mark("finding", text);
 }
 
@@ -89,6 +111,7 @@ function takeSnapshot(reason) {
 const THINK_ROOM = { low: 1000, medium: 2000, high: 4000 };
 
 async function askSage(messages, { maxTokens = 400, confirm = false, lamp = false, effort = null } = {}) {
+  confirm ||= state.askFirst;
   const think = THINK_ROOM[effort] ? { reasoning_effort: effort } : {};
   const resp = await chat({
     ...think,
@@ -123,7 +146,10 @@ async function askSage(messages, { maxTokens = 400, confirm = false, lamp = fals
         emitStep({ kind: "tool", name: "lamp", detail: `${from} → ${sage.led} · failed: ${e.message}` });
       }));
   }
-  if (sage.finding && await allow("finding", sage.finding)) recordFinding(sage.finding, lastImage(messages));
+  if (sage.finding) {
+    if (await allow("finding", sage.finding)) sage.findingImg = await recordFinding(sage.finding, lastImage(messages));
+    else sage.finding = null;
+  }
   if (sage.snapshot && await allow("snapshot", sage.snapshot)) takeSnapshot(sage.snapshot);
   return sage;
 }
@@ -142,6 +168,7 @@ const CONFIRM_MS = 60000;
 const pendingConfirm = new Map();
 
 function askConfirm(name, arg) {
+  if (!state.askFirst) return Promise.resolve(true);   // bypass: all prompts off
   const id = `${Date.now()}-${Math.random()}`;
   return new Promise((resolve) => {
     const done = (ok) => { clearTimeout(timer); pendingConfirm.delete(id); resolve(ok); };
@@ -156,7 +183,7 @@ const answerConfirm = (id, ok) => pendingConfirm.get(id)?.(ok);
 // ---- tools ----
 const SHOT_DIR = path.join(PUBLIC, "shots");
 fs.mkdirSync(SHOT_DIR, { recursive: true });
-const SHOT_KEEP = 20;
+const SHOT_KEEP = 200;   // an autopilot run's report links its frames (AUTO_MAX_STEPS 60)
 function saveShot(parts) {
   const url = parts?.[0]?.image_url?.url || "";
   const b64 = url.startsWith("data:image/jpeg;base64,") ? url.slice("data:image/jpeg;base64,".length) : null;
@@ -190,6 +217,7 @@ async function runTool(name, arg) {
 }
 
 async function agentLoop(messages, { maxTokens = 400, confirm = false, lamp = false, effort = null } = {}) {
+  confirm ||= state.askFirst;
   const msgs = messages.slice();
   const steps = [];
   let sage;
@@ -222,4 +250,4 @@ async function agentLoop(messages, { maxTokens = 400, confirm = false, lamp = fa
   return { reply: sage, steps };
 }
 
-module.exports = { askSage, agentLoop, answerConfirm, askConfirm, recordFinding, lastImage, saveShot, emitStep, LAMP_ASKED };
+module.exports = { askSage, agentLoop, answerConfirm, askConfirm, recordFinding, takeSnapshot, readFindings, clearFindings, lastImage, saveShot, emitStep, LAMP_ASKED };
